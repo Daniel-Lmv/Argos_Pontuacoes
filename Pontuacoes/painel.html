@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Premiação de Atendimento · Argos</title>
+<style>
+:root{color-scheme:dark;--bg:#0e1715;--panel:#172321;--inset:#121e1b;--line:#293b35;--text:#f1f6f2;--muted:#a8bcb1;--mint:#88ebba;--gold:#f4d18a;--red:#ffb2a5}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,sans-serif}a{color:inherit}button,input,select{font:inherit}button,summary{cursor:pointer}button:focus-visible,summary:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+header{border-bottom:1px solid var(--line);background:#111d19}.top,.wrap{width:min(1120px,calc(100% - 48px));margin:auto}.top{min-height:74px;display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}.brand{display:flex;align-items:center;gap:11px;font-weight:800;letter-spacing:.07em;text-decoration:none}.mark{width:32px;height:32px;border:1px solid #4a7d66;border-radius:8px;display:grid;place-items:center;background:#203b31;color:var(--mint);font-size:19px}.brand small{font-size:12px;font-weight:500;color:var(--muted);letter-spacing:0;border-left:1px solid var(--line);padding-left:11px}.top nav{display:flex;gap:7px;flex-wrap:wrap}.top nav a{padding:8px 12px;border-radius:8px;text-decoration:none;color:var(--muted)}.top nav a[aria-current]{background:#253a31;color:var(--mint)}
+.wrap{padding:42px 0 70px}.hero{display:flex;align-items:end;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:24px}.eyebrow{color:var(--mint);font-size:12px;font-weight:750;letter-spacing:.12em;text-transform:uppercase}h1,h2,h3,p{margin:0}h1{font-size:clamp(34px,5vw,54px);line-height:1.08;letter-spacing:-.055em;margin:8px 0 9px}h2{font-size:24px;letter-spacing:-.03em}h3{font-size:17px}p,.muted{color:var(--muted)}.periodo{font-variant-numeric:tabular-nums}.tabs{display:flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--inset)}button{border-radius:8px;padding:8px 14px;border:1px solid var(--line);background:#20332b;color:var(--text);font-weight:650}button:hover{border-color:var(--mint)}button:disabled{opacity:.5;cursor:default}.tabs button{background:transparent;border:0;color:var(--muted)}.tabs button[aria-pressed=true],button.primary{background:var(--mint);color:#10251c}.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}.heading{padding:18px 20px;border-bottom:1px solid var(--line)}.heading p{margin-top:4px}.section-title{margin:30px 0 14px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left}th{color:var(--muted);font-size:12px;font-weight:650;white-space:nowrap}td,th{padding:10px 18px;border-bottom:1px solid var(--line)}tr:last-child td{border-bottom:0}.rank td:first-child{width:66px;color:var(--mint);font-weight:750}.rank tr:first-child td:first-child{color:var(--gold)}.rank td:last-child,.rank th:last-child{text-align:right;font-variant-numeric:tabular-nums}.rank td:nth-child(2){font-weight:650}.ranking details{border-top:1px solid var(--line)}summary{padding:11px 18px;color:var(--mint);font-weight:650}.empty{padding:18px 20px}.editor{margin:13px 0}.editor>summary{display:list-item;padding:15px 19px;color:var(--text)}.editor>summary span{float:right;color:var(--muted);font-size:13px;font-weight:500}.editor[open]>summary{border-bottom:1px solid var(--line)}input,select{background:var(--inset);border:1px solid #466055;color:var(--text);border-radius:7px;padding:7px 9px}input.nota{width:100px}.acoes{display:flex;gap:12px;flex-wrap:wrap;align-items:center;padding:12px 18px;border-top:1px solid var(--line)}.erro{color:var(--red)}.sucesso{color:var(--mint)}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:18px}.stat{padding:14px 18px}.stat strong{display:block;font-size:25px}.metodo{padding:18px 20px}.metodo p{margin-top:3px}.metodo h3:not(:first-child){margin-top:16px}.filtros{display:flex;gap:8px;flex-wrap:wrap;padding:12px 18px}.filtros input{min-width:0}.csv td{white-space:nowrap;font-size:13px}.csv-scroll{max-height:490px}.csv th{position:sticky;top:0;background:var(--inset)}.csv-scroll,.rank details,.heading{scroll-margin-top:16px}
+@media(max-width:670px){.top,.wrap{width:calc(100% - 28px)}.top{padding:10px 0;gap:6px}.wrap{padding-top:27px}.grid{grid-template-columns:1fr}.stats{gap:6px}.stat{padding:10px}.top nav a{padding:6px 8px}.editor>summary span{float:none;display:block;margin-left:16px}.editor table{min-width:560px}td,th{padding:9px 12px}}
+.podio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end;gap:12px;max-width:790px;margin:auto;padding:24px 20px 18px}.degrau{min-width:0;text-align:center;display:flex;flex-direction:column;justify-content:end;gap:5px;padding:12px 8px;border:1px solid #416454;border-radius:12px 12px 4px 4px;background:#20382e;overflow-wrap:anywhere;min-height:125px}.degrau.lider{min-height:165px;background:#343523;border-color:#8f784a}.medalha{font-size:29px;font-weight:800;color:var(--mint);line-height:1}.lider .medalha{color:var(--gold)}.degrau small{color:var(--muted);font-variant-numeric:tabular-nums}.colocacoes{list-style:none;padding:0 20px;margin:0}.colocacoes li{padding:10px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:44px 1fr auto;gap:8px}.ranking details .colocacoes{padding-bottom:8px}.colocacoes li:last-child{border:0}.colocacoes li span:first-child{color:var(--mint);font-weight:700}@media(max-width:420px){.podio{gap:5px;padding-inline:8px}.degrau{font-size:13px;padding-inline:4px}}
+</style>
+</head>
+<body>
+<header><div class="top"><a class="brand" href="/"><span class="mark" aria-hidden="true">A</span> ARGOS <small>Premiação de Atendimento</small></a><nav aria-label="Navegação"><a href="/">Ranking</a><a href="/pontuacoes">Pontuações</a><a href="/transparencia">Transparência</a></nav></div></header>
+<main class="wrap" id="conteudo" aria-live="off"><p>Carregando dados…</p></main>
+<script>
+const main = document.querySelector('main');
+const pagina = location.pathname;
+document.querySelectorAll('nav a').forEach(a => { if (a.getAttribute('href') === pagina) a.setAttribute('aria-current', 'page'); });
+const entities = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
+const esc = value => String(value ?? '').replace(/[&<>"']/g, char => entities[char]);
+const decimal = new Intl.NumberFormat('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2});
+const nota = value => value == null ? '—' : decimal.format(value);
+let estado;
+let turno = new URLSearchParams(location.search).get('turno') === 'Noturno' ? 'Noturno' : 'Diurno';
+
+async function api(url, options) {
+  const resposta = await fetch(url, options);
+  const dados = await resposta.json();
+  if (!resposta.ok) throw new Error(dados.erro || 'Falha ao carregar o painel.');
+  return dados;
+}
+
+function cabecalho(titulo, extra = '') {
+  return `<section class="hero"><div><div class="eyebrow">Premiação de atendimento</div><h1>${titulo}</h1><p class="periodo">${estado.periodo.map(esc).join(' a ')}</p></div>${extra}</section>`;
+}
+
+function tabelaRanking(linhas, rotulo) {
+  return `<table class="rank" aria-label="${esc(rotulo)}"><thead><tr><th scope="col">Pos.</th><th scope="col">Colaborador</th><th scope="col">Nota / 10</th></tr></thead><tbody>${linhas.map(l => `<tr><td>${l.posicao}º</td><td>${esc(l.agente)}</td><td>${nota(l.nota)}</td></tr>`).join('')}</tbody></table>`;
+}
+
+function blocoRanking(titulo, linhas, detalhe) {
+  const top = linhas.slice(0, 5);
+  const restante = linhas.slice(5);
+  return `<article class="panel ranking"><div class="heading"><h3>${esc(titulo)}</h3>${detalhe ? `<p>${esc(detalhe)}</p>` : ''}</div>
+    ${top.length ? tabelaRanking(top, titulo) : '<p class="empty">Nenhuma nota disponível.</p>'}
+    ${restante.length ? `<details><summary>Ver as demais colocações (${restante.length})</summary>${tabelaRanking(restante, titulo + ' — demais colocações')}</details>` : ''}</article>`;
+}
+
+function listaColocacoes(linhas) {
+  return `<ol class="colocacoes">${linhas.map(l => `<li><span>${l.posicao}º</span><strong>${esc(l.agente)}</strong><span>${nota(l.nota)} / 10</span></li>`).join('')}</ol>`;
+}
+
+function blocoPodio(titulo, linhas, detalhe) {
+  const degraus = linhas.slice(0, 3);
+  const ordem = degraus.length === 3 ? [1, 0, 2] : degraus.map((_, i) => i);
+  const podio = ordem.map(i => {
+    const l = degraus[i];
+    const classe = l.posicao === 1 ? 'degrau lider' : 'degrau';
+    return `<div class="${classe}"><span class="medalha">${l.posicao}º</span><strong>${esc(l.agente)}</strong><small>${nota(l.nota)} / 10</small></div>`;
+  }).join('');
+  const restantes = linhas.slice(5);
+  return `<article class="panel ranking"><div class="heading"><h2>${esc(titulo)}</h2><p>${esc(detalhe)}</p></div>
+    ${linhas.length ? `<div class="podio" aria-label="Pódio">${podio}</div>` : '<p class="empty">Nenhuma nota disponível.</p>'}
+    ${linhas.length > 3 ? listaColocacoes(linhas.slice(3, 5)) : ''}
+    ${restantes.length ? `<details><summary>Ver as demais colocações (${restantes.length})</summary>${listaColocacoes(restantes)}</details>` : ''}</article>`;
+}
+
+function exibirRanking() {
+  const grupo = estado.rankings[turno];
+  const abas = `<div class="tabs" aria-label="Turno de premiação">${Object.keys(estado.rankings).map(t => `<button type="button" data-turno="${t}" aria-pressed="${t === turno}">${t}</button>`).join('')}</div>`;
+  const criterios = grupo.criterios.map(c => estado.categorias[c]).join(', ');
+  const total = estado.colaboradores.filter(c => c.turno === turno).length;
+  main.innerHTML = cabecalho('Ranking de atendimento', abas)
+    + blocoPodio('Ranking geral · ' + turno, grupo.geral,
+        criterios ? `${total} colaboradores · Média de ${criterios}.` : 'O ranking será exibido quando houver um critério preenchido para todo o turno.')
+    + '<h2 class="section-title">Rankings por categoria</h2><section class="grid">'
+    + Object.entries(estado.categorias).map(([chave, nome]) => {
+      const linhas = grupo.categorias[chave];
+      return blocoRanking(nome, linhas, `${linhas.length} de ${total} notas disponíveis`);
+    }).join('') + '</section>';
+  main.querySelectorAll('[data-turno]').forEach(botao => botao.onclick = () => {
+    turno = botao.dataset.turno;
+    history.replaceState(null, '', '/?turno=' + encodeURIComponent(turno));
+    exibirRanking();
+    main.querySelector('[aria-pressed="true"]').focus();
+  });
+}
+
+function origem(c, chave) {
+  if (Object.hasOwn(c.manuais, chave)) return 'Manual';
+  return c.automaticas[chave] == null ? 'Pendente' : 'Automática';
+}
+
+function linhaEditor(c, chave) {
+  const manual = c.manuais[chave];
+  const auto = c.automaticas[chave];
+  return `<tr data-agente="${esc(c.agente)}"><td>${esc(c.agente)}</td><td>${esc(c.turno || 'Pendente')}</td><td class="atual">${nota(c.notas[chave])}</td>${chave === 'pontos_assiduidade' ? `<td>${esc(c.dias_trabalhados)}</td><td>${esc(c.dias_previstos ?? '—')}</td><td>${esc(c.dias_sem_registro ?? '—')}</td><td>${esc(c.dias_ferias ?? '—')}</td><td>${esc(c.periodos_ferias || '—')}</td>` : ''}${chave === 'pontos_cumprimento_pausas' ? `<td>${esc(c.plantoes_pausas ?? '—')}</td><td>${nota(c.excesso_pausas)}</td><td>${nota(c.media_excesso_pausas)}</td>` : ''}<td class="origem">${origem(c, chave)}</td><td>
+    <input class="nota" type="number" min="0" max="10" step="0.01" inputmode="decimal" aria-label="Nota manual de ${esc(c.agente)}" value="${esc(manual)}" placeholder="${auto == null ? '—' : nota(auto)}">
+    </td></tr>`;
+}
+
+function exibirEditor() {
+  main.innerHTML = cabecalho('Pontuações') + '<p>Informe notas manuais de 0 a 10. Apague uma nota manual para recuperar a nota automática ou voltar a deixar o critério pendente.</p>'
+    + Object.entries(estado.categorias).map(([chave, nome], i) => `<details class="panel editor"${i === 0 ? ' open' : ''}>
+      <summary>${esc(nome)} <span>${estado.colaboradores.length} colaboradores</span></summary>
+      <form data-categoria="${esc(chave)}"><div class="scroll"><table aria-label="${esc(nome)}"><thead><tr><th>Colaborador</th><th>Turno</th><th>Nota atual</th>${chave === 'pontos_assiduidade' ? '<th>Dias trabalhados registrados</th><th>Dias previstos após ajuste</th><th>Previstos sem registro</th><th>Dias de férias presumidos</th><th>Períodos de férias presumidos</th>' : ''}${chave === 'pontos_cumprimento_pausas' ? '<th>Plantões avaliados</th><th>Excesso total (min)</th><th>Excesso médio por plantão (min)</th>' : ''}<th>Origem</th><th>Nota manual</th></tr></thead>
+      <tbody>${estado.colaboradores.map(c => linhaEditor(c, chave)).join('')}</tbody></table></div>
+      <div class="acoes"><button class="primary">Salvar notas</button><span class="mensagem" role="status"></span></div></form>
+      </details>`).join('');
+  main.querySelectorAll('form').forEach(form => form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const chave = form.dataset.categoria;
+    const mensagem = form.querySelector('.mensagem');
+    const linhas = [...form.querySelectorAll('[data-agente]')];
+    const alteracoes = Object.fromEntries(linhas.flatMap(linha => {
+      const agente = linha.dataset.agente;
+      const anterior = estado.colaboradores.find(c => c.agente === agente).manuais[chave] ?? null;
+      const input = linha.querySelector('input');
+      const valor = input.value === '' ? null : input.valueAsNumber;
+      return valor === anterior ? [] : [[agente, valor]];
+    }));
+    mensagem.className = 'mensagem';
+    if (!Object.keys(alteracoes).length) { mensagem.textContent = 'Nenhuma alteração para salvar.'; return; }
+    const campos = [...form.querySelectorAll('input, button')];
+    campos.forEach(campo => campo.disabled = true);
+    try {
+      estado = await api('/api/notas', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({categoria:chave, notas:alteracoes})});
+      for (const linha of linhas) {
+        const c = estado.colaboradores.find(item => item.agente === linha.dataset.agente);
+        linha.querySelector('.atual').textContent = nota(c.notas[chave]);
+        linha.querySelector('.origem').textContent = origem(c, chave);
+      }
+      mensagem.classList.add('sucesso');
+      mensagem.textContent = 'Notas salvas. O ranking foi atualizado.';
+    } catch (erro) {
+      mensagem.classList.add('erro');
+      mensagem.textContent = erro.message;
+    } finally {
+      campos.forEach(campo => campo.disabled = false);
+    }
+  }));
+}
+
+async function exibirTransparencia() {
+  const semTurno = estado.colaboradores.filter(c => !c.turno).length;
+  main.innerHTML = cabecalho('Dados e metodologia')
+    + `<div class="stats"><div class="panel stat"><strong>${estado.colaboradores.length}</strong><span class="muted">Colaboradores analisados</span></div><div class="panel stat"><strong>${estado.total_csv.toLocaleString('pt-BR')}</strong><span class="muted">Linhas no CSV</span></div><div class="panel stat"><strong>${semTurno}</strong><span class="muted">Com turno pendente</span></div></div>
+    <div class="panel metodo"><h3>Ranking geral</h3><p>Média simples de 0 a 10. Dentro de cada turno, entram na média somente as categorias com nota para todos os colaboradores do grupo. Notas manuais substituem o valor automático correspondente. Empates compartilham a posição.</p>
+    ${estado.metodologia.map(([titulo, regra]) => `<h3>${esc(titulo)}</h3><p>${esc(regra)}</p>`).join('')}
+    </div><h2 class="section-title">CSV de origem</h2><section class="panel">
+    <div class="heading"><h3>${esc(estado.arquivo)}</h3><p>Visualização da coleta original, incluindo os registros excluídos da pontuação${estado.excluidos.length ? ' (' + esc(estado.excluidos.join(', ')) + ')' : ''}.</p></div>
+    <form class="filtros"><input name="nome" aria-label="Filtrar por colaborador" placeholder="Nome do colaborador"><select name="tipo" aria-label="Tipo de registro"><option value="">Todos os registros</option>${estado.tipos_csv.map(t => `<option value="${esc(t)}">${esc(t.replaceAll('_', ' '))}</option>`).join('')}</select><button>Filtrar</button></form>
+    <div class="scroll csv-scroll" tabindex="0" aria-label="Dados do CSV"><table class="csv"></table></div>
+    <div class="acoes"><button type="button" id="anterior">Anterior</button><button type="button" id="proxima">Próxima</button><span id="paginacao" role="status"></span></div></section>`;
+  const form = main.querySelector('form');
+  const indicador = document.querySelector('#paginacao');
+  const anterior = document.querySelector('#anterior');
+  const proxima = document.querySelector('#proxima');
+  let paginaCsv = 1;
+  let filtros = new URLSearchParams();
+  let pedido = 0;
+
+  async function carregar(numero) {
+    const atual = ++pedido;
+    const params = new URLSearchParams(filtros);
+    params.set('pagina', numero);
+    anterior.disabled = proxima.disabled = true;
+    indicador.textContent = 'Carregando…';
+    try {
+      const dados = await api('/api/csv?' + params);
+      if (atual !== pedido) return;
+      paginaCsv = dados.pagina;
+      main.querySelector('.csv').innerHTML = '<thead><tr>' + dados.colunas.map(c => `<th scope="col">${esc(c.replaceAll('_', ' '))}</th>`).join('') + '</tr></thead><tbody>' +
+        dados.linhas.map(l => '<tr>' + l.map(c => `<td>${esc(c)}</td>`).join('') + '</tr>').join('') + '</tbody>';
+      anterior.disabled = paginaCsv <= 1;
+      proxima.disabled = paginaCsv >= dados.paginas;
+      indicador.textContent = `Página ${paginaCsv} de ${dados.paginas} · ${dados.total.toLocaleString('pt-BR')} registros`;
+    } catch (erro) {
+      if (atual === pedido) indicador.textContent = erro.message;
+    }
+  }
+  form.onsubmit = event => { event.preventDefault(); filtros = new URLSearchParams(new FormData(form)); carregar(1); };
+  anterior.onclick = () => carregar(paginaCsv - 1);
+  proxima.onclick = () => carregar(paginaCsv + 1);
+  await carregar(1);
+}
+
+api('/api/painel').then(async dados => {
+  estado = dados;
+  if (pagina === '/pontuacoes') exibirEditor();
+  else if (pagina === '/transparencia') await exibirTransparencia();
+  else exibirRanking();
+}).catch(erro => { main.innerHTML = '<p class="erro" role="alert">' + esc(erro.message) + '</p>'; });
+</script>
+</body>
+</html>

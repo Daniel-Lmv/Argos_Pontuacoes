@@ -1,9 +1,11 @@
 """Gera a tabela de pontuações e o ranking provisório a partir da coleta."""
 
 import argparse
+from datetime import date
 import re
 import unicodedata
-from itertools import groupby
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pandas as pd
@@ -15,8 +17,10 @@ EXCEL_PADRAO = PASTA / "ranking_pontuacoes.xlsx"
 FUSO = "America/Sao_Paulo"
 JORNADAS_DIURNAS = {"PRISCYLLA AZEVEDO": (7, 16), "CLOVIS SILVA": (8, 17)}
 NOTA_MAXIMA = 10
+METAS_AGILIDADE_SEGUNDOS = {"Diurno": 6, "Noturno": 5}
+DESCONTO_AGILIDADE_POR_SEGUNDO = 2
 TOLERANCIA_LOGIN_MINUTOS = 5
-LIMITE_FALTAS_CONSECUTIVAS = 5
+BANCO_PADRAO = PASTA / "data" / "notas_painel.sqlite3"
 ALTERACAO_JORNADA = pd.Timestamp("2026-12-16").date()
 EXCESSO_PARA_ZERAR_PLANTAO_MINUTOS = 60
 
@@ -162,18 +166,43 @@ def calcular_indicadores_de_pausa(
     return pd.DataFrame(resultados).set_index("agente").astype("Float64").round(2)
 
 
+MUDANCA_ALMOCO = date(2026, 10, 8)
+INICIO_REVEZAMENTO = date(2026, 10, 10)
+
+
+def sabado_especial(agente, dia):
+    return dia.weekday() == 5 and jornada_especial(agente) is not None
+
+
+def minutos_refeicao(agente, turno, dia):
+    if turno == "Noturno":
+        return 20
+    if sabado_especial(agente, dia) and dia < INICIO_REVEZAMENTO:
+        return 0
+    return 60 if jornada_especial(agente) and dia < MUDANCA_ALMOCO else 30
+
+
 def janelas_de_plantao(agente, primeiro_login):
-    inicio_diurno, fim_diurno = jornada_especial(agente) or (7, 19)
     dia = primeiro_login.normalize()
     for deslocamento in (-1, 0, 1):
         data = dia + pd.Timedelta(days=deslocamento)
-        minutos_fim = 24 if jornada_especial(agente) and data.date() >= ALTERACAO_JORNADA else 0
-        yield (
-            "Diurno",
-            data + pd.Timedelta(hours=inicio_diurno),
-            data + pd.Timedelta(hours=fim_diurno, minutes=minutos_fim),
-        )
-        yield "Noturno", data + pd.Timedelta(hours=19), data + pd.Timedelta(hours=31)
+        d = data.date()
+        inicio, fim = jornada_especial(agente) or (7, 19)
+        minutos_fim = 0
+        if chave_alfabetica(agente) == "HENRIQUE ALVES" and date(2026, 7, 14) <= d <= date(2026, 8, 1):
+            inicio, fim = 11, 23
+        elif sabado_especial(agente, d):
+            if d < INICIO_REVEZAMENTO:
+                inicio, fim = 9, 13
+            else:
+                # Janelas observadas para agrupar sessões, sem inferir atraso.
+                inicio = 8 if d == date(2026, 10, 24) else 7
+                fim = inicio + 9
+        elif jornada_especial(agente) and d >= ALTERACAO_JORNADA:
+            minutos_fim = 24
+        yield "Diurno", data + pd.Timedelta(hours=inicio), data + pd.Timedelta(hours=fim, minutes=minutos_fim)
+        # A reconexão das 19h durante o apoio pertence ao mesmo plantão.
+        yield "Noturno", data + pd.Timedelta(hours=max(19, fim)), data + pd.Timedelta(hours=31)
 
 
 def identificar_plantao(agente, login, logout):
@@ -215,6 +244,7 @@ def apurar_plantoes(dados, periodo, tolerancia_minutos=TOLERANCIA_LOGIN_MINUTOS)
         "pontual",
         "pontos_pontualidade_plantao",
         "horas_logadas_no_plantao",
+        "avaliavel_pausas",
     ]
     linhas = []
     for (agente, turno, inicio, fim), intervalos in registros.items():
@@ -226,10 +256,13 @@ def apurar_plantoes(dados, periodo, tolerancia_minutos=TOLERANCIA_LOGIN_MINUTOS)
         )
         minutos_atraso = max(0, (primeiro_login - inicio).total_seconds() / 60)
         # Sessões muito curtas ou recortadas no fim podem representar só parte do plantão.
-        avaliavel = (
+        cobertura = (
             fim <= periodo[1] + pd.Timedelta(milliseconds=1)
             and duracao >= (fim - inicio).total_seconds() / 2
         )
+        entrada_incerta = (turno == "Diurno" and sabado_especial(agente, inicio.date())
+                            and inicio.date() >= INICIO_REVEZAMENTO)
+        avaliavel = cobertura and not entrada_incerta
         excesso = max(0, minutos_atraso - tolerancia_minutos)
         nota_plantao = NOTA_MAXIMA * max(0, 1 - excesso / EXCESSO_PARA_ZERAR_PLANTAO_MINUTOS)
         linhas.append(
@@ -243,6 +276,7 @@ def apurar_plantoes(dados, periodo, tolerancia_minutos=TOLERANCIA_LOGIN_MINUTOS)
                 minutos_atraso <= tolerancia_minutos if avaliavel else pd.NA,
                 nota_plantao if avaliavel else pd.NA,
                 round(duracao / 3600, 2),
+                cobertura,
             ]
         )
     return (
@@ -258,59 +292,53 @@ def apurar_plantoes(dados, periodo, tolerancia_minutos=TOLERANCIA_LOGIN_MINUTOS)
     )
 
 
-def estimar_ferias(esperados, observados):
-    """Agrupa ausências pela sequência de plantões, pulando as folgas da escala."""
-    blocos = []
-    for sem_login, dias in groupby(sorted(esperados), key=lambda dia: dia not in observados):
-        if sem_login:
-            bloco = list(dias)
-            if len(bloco) > LIMITE_FALTAS_CONSECUTIVAS:
-                blocos.append(bloco)
-    return blocos
+def campanha_assiduidade(periodo):
+    inicio, fim = (data.tz_convert(FUSO) for data in periodo)
+    if inicio.date().isoformat() == "2026-07-01" and fim.year == 2026 and fim.month in (11, 12):
+        return "2026-07-01/2026-12-31"
+    return "/".join(data.isoformat() for data in periodo)
 
 
-def calcular_assiduidade(agente, registros, turno, periodo):
-    """Estima a escala no intervalo observado e conta dias com registro esperado."""
-    observados = set(registros["inicio_previsto"].dt.normalize())
-    if not observados:
-        return pd.NA, pd.NA, pd.NA, pd.NA, pd.NA
-    datas = pd.date_range(min(observados), max(observados), freq="D")
-    especial = jornada_especial(agente)
-    if especial:
-        esperados = {dia for dia in datas if dia.dayofweek < 5}
-        hora = especial[0]
-    elif pd.notna(turno):
-        # Usar dias corridos mantém a alternância nas viradas de mês.
-        contagem = {paridade: sum(dia.date().toordinal() % 2 == paridade for dia in observados)
-                    for paridade in (0, 1)}
-        fases = [fase for fase, qtd in contagem.items() if qtd == max(contagem.values())]
-        if len(fases) != 1:
-            return pd.NA, pd.NA, pd.NA, pd.NA, pd.NA
-        esperados = {dia for dia in datas if dia.date().toordinal() % 2 == fases[0]}
-        hora = 7 if turno == "Diurno" else 19
-    else:
-        return pd.NA, pd.NA, pd.NA, pd.NA, pd.NA
-    limite = periodo[1] + pd.Timedelta(milliseconds=1)
-    esperados = {
-        dia for dia in esperados
-        if any(inicio.hour == hora and inicio >= periodo[0] and fim <= limite
-               for _, inicio, fim in janelas_de_plantao(agente, dia.tz_localize(FUSO))
-               if inicio.date() == dia.date())
+def calcular_assiduidade(faltas):
+    if faltas is None:
+        return None
+    if type(faltas) is not int or not 0 <= faltas <= 365:
+        raise ValueError("Informe uma quantidade inteira de faltas entre 0 e 365.")
+    return max(0, NOTA_MAXIMA - 2 * faltas)
+
+
+def ler_faltas(banco, periodo):
+    if not Path(banco).exists():
+        return {}
+    with closing(sqlite3.connect(banco)) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='faltas'").fetchone():
+            return {}
+        return dict(db.execute("SELECT agente, quantidade FROM faltas WHERE campanha=?",
+                               (campanha_assiduidade(periodo),)))
+
+
+def calcular_pontualidade(avaliados):
+    total = len(avaliados)
+    pontuais = int(avaliados["pontual"].sum())
+    atrasos = total - pontuais
+    margem = (total + 19) // 20  # 5% arredondados para cima
+    excedentes = max(0, atrasos - margem)
+    frequencia = 10 * (1 - excedentes / total) if total else pd.NA
+    gravidade = avaliados["pontos_pontualidade_plantao"].mean() if total else pd.NA
+    return {
+        "plantoes_avaliados_pontualidade": total,
+        "plantoes_pontuais": pontuais,
+        "atrasos_registrados": atrasos,
+        "margem_atrasos": margem,
+        "atrasos_excedentes": excedentes,
+        "nota_frequencia_pontualidade": round(frequencia, 2) if total else pd.NA,
+        "nota_gravidade_atrasos": round(gravidade, 2) if total else pd.NA,
+        "pontos_pontualidade": 0.60 * frequencia + 0.40 * gravidade,
     }
-    if not esperados:
-        return pd.NA, pd.NA, pd.NA, pd.NA, pd.NA
-    presentes = len(esperados & observados)
-    ferias = estimar_ferias(esperados, observados)
-    dias_ferias = sum(len(bloco) for bloco in ferias)
-    previstos_validos = len(esperados) - dias_ferias
-    periodos_ferias = ", ".join(
-        f"{bloco[0]:%d/%m/%Y} a {bloco[-1]:%d/%m/%Y}" for bloco in ferias
-    )
-    nota = NOTA_MAXIMA * presentes / previstos_validos if previstos_validos else pd.NA
-    return previstos_validos, previstos_validos - presentes, dias_ferias, periodos_ferias, nota
 
 
-def resumir_plantoes(plantoes, agentes, periodo):
+def resumir_plantoes(plantoes, agentes, periodo, banco=BANCO_PADRAO):
+    faltas = ler_faltas(banco, periodo)
     resultados = []
     for agente in agentes:
         registros = plantoes.loc[plantoes["agente"].eq(agente)]
@@ -322,34 +350,21 @@ def resumir_plantoes(plantoes, agentes, periodo):
             if classificados
             else pd.NA
         )
-        do_turno = registros.loc[
-            registros["turno"].eq(turno).fillna(False), "pontual"
-        ].dropna()
-        notas_plantao = registros.loc[
-            registros["turno"].eq(turno).fillna(False), "pontos_pontualidade_plantao"
-        ].dropna()
-        previstos, sem_registro, dias_ferias, periodos_ferias, assiduidade = calcular_assiduidade(
-            agente, registros, turno, periodo
+        avaliados = registros.loc[registros["turno"].eq(turno).fillna(False)].dropna(
+            subset=["pontual", "pontos_pontualidade_plantao"]
         )
         resultados.append(
             {
                 "agente": agente,
                 "turno_premiacao": turno,
-                "dias_previstos_estimados": previstos,
-                "dias_previstos_sem_registro": sem_registro,
-                "dias_ferias_presumidas": dias_ferias,
-                "periodos_ferias_presumidas": periodos_ferias,
-                "pontos_assiduidade": assiduidade,
+                "faltas_injustificadas": faltas.get(agente),
+                "pontos_assiduidade": calcular_assiduidade(faltas.get(agente)),
                 "dias_trabalhados_registrados": registros["inicio_previsto"]
                 .dt.normalize()
                 .nunique(),
                 "plantoes_diurnos_registrados": dias_diurnos,
                 "plantoes_noturnos_registrados": dias_noturnos,
-                "plantoes_avaliados_pontualidade": len(do_turno),
-                "plantoes_pontuais": int(do_turno.sum()),
-                "pontos_pontualidade": notas_plantao.mean()
-                if len(do_turno)
-                else pd.NA,
+                **calcular_pontualidade(avaliados),
             }
         )
     return pd.DataFrame(resultados).set_index("agente")
@@ -358,16 +373,17 @@ def resumir_plantoes(plantoes, agentes, periodo):
 def calcular_pontos_agilidade(resumos, turnos):
     espera = resumos["tempo_medio_espera"]
     espera = espera.where(espera.gt(0) & espera.lt(float("inf")))
-    referencia = espera.groupby(turnos).transform("min")
-    return (NOTA_MAXIMA * referencia / espera).astype("Float64")
+    meta = turnos.map(METAS_AGILIDADE_SEGUNDOS).astype("Float64")
+    excesso = (espera - meta).clip(lower=0)
+    return (NOTA_MAXIMA - excesso * DESCONTO_AGILIDADE_POR_SEGUNDO).clip(lower=0)
 
 
 def tipo_pausa_pontuada(motivo):
     nome = re.sub(r"[^A-Z0-9]", "", chave_alfabetica(str(motivo)))
     return {
         "PAUSA10": "curta", "PAUSA10MIN": "curta",
-        "PAUSAREFEICAO": "refeicao", "REFEICAO": "refeicao",
-        "PAUSANOTURNA": "noturna", "NOTURNA": "noturna",
+        "PAUSAREFEICAO": "refeicao", "REFEICAO": "refeicao", "REFEIO30": "refeicao",
+        "PAUSANOTURNA": "noturna", "NOTURNA": "noturna", "PAUSANOTURNA45": "noturna",
     }.get(nome)
 
 
@@ -380,21 +396,16 @@ def calcular_cumprimento_pausas(dados, periodo, plantoes, turnos):
         pausas[coluna] = pd.to_datetime(pausas[coluna], utc=True)
     pausas = pausas.drop_duplicates(["agente", "inicio_pausa", "fim_pausa", "tipo"])
     pausas = pausas.sort_values("inicio_pausa")
-    nomes = ["plantoes_avaliados_pausas", "minutos_excedentes_pausas",
-             "media_minutos_excedentes_pausa", "pontos_cumprimento_pausas"]
-    if pausas.empty:
-        return pd.DataFrame(pd.NA, index=turnos.index, columns=nomes, dtype="Float64")
-
     avaliados = {}
-    for agente, turno, inicio, fim, horas in plantoes[
-        ["agente", "turno", "inicio_previsto", "fim_previsto", "horas_logadas_no_plantao"]
+    for agente, turno, inicio, fim, cobertura in plantoes[
+        ["agente", "turno", "inicio_previsto", "fim_previsto", "avaliavel_pausas"]
     ].itertuples(index=False, name=None):
         turno_premiacao = turnos.loc[agente]
-        if pd.isna(turno_premiacao) or turno != turno_premiacao or horas <= 0:
+        if pd.isna(turno_premiacao) or turno != turno_premiacao or not cobertura:
             continue
         inicio, fim = inicio.tz_localize(FUSO), fim.tz_localize(FUSO)
         if fim <= periodo[1] + pd.Timedelta(milliseconds=1):
-            avaliados[(agente, inicio)] = 0.0
+            avaliados[(agente, inicio)] = dict(excesso=0, curtas=0, segundos=0, pausa_s=0, credito_s=0, horas=(fim-inicio).total_seconds()/3600)
 
     pausas_unicas_usadas = set()
     for agente, inicio, fim, _, tipo in pausas.itertuples(index=False, name=None):
@@ -407,41 +418,90 @@ def calcular_cumprimento_pausas(dados, periodo, plantoes, turnos):
         chave = (agente, inicio_plantao)
         if chave not in avaliados or not inicio_plantao <= login < fim_plantao:
             continue
-        minutos = (min(fim, periodo[1]) - inicio).total_seconds() / 60
-        limites = {"curta": 10, "refeicao": 20 if turno == "Noturno" else 30,
-                   "noturna": 60 if turno == "Noturno" else 0}
+        registro = avaliados[chave]
+        segundos = (min(fim, periodo[1]) - inicio).total_seconds()
+        registro["pausa_s"] += segundos
+        if turno == "Noturno" and tipo == "curta":
+            registro["credito_s"] = min(1200, registro["credito_s"] + min(600, segundos))
+        refeicao = minutos_refeicao(agente, turno, inicio_plantao.date())
+        if tipo == "refeicao" and not refeicao:
+            continue
+        limites = {"curta": 10, "refeicao": refeicao, "noturna": 60 if turno == "Noturno" else 0}
         limite = limites[tipo]
-        if tipo != "curta":
+        if tipo == "curta":
+            registro["curtas"] += 1
+            registro["segundos"] += min(segundos, 11 * 60)
+        else:
             chave_tipo = (*chave, tipo)
             if chave_tipo in pausas_unicas_usadas:
                 limite = 0
             pausas_unicas_usadas.add(chave_tipo)
-        avaliados[chave] += max(0, minutos - limite)
+        permitido = (limite + 1) * 60 if limite else 0
+        registro["excesso"] += max(0, segundos - permitido) / 60
 
-    if not avaliados:
-        return pd.DataFrame(pd.NA, index=turnos.index, columns=nomes, dtype="Float64")
-    por_plantao = pd.DataFrame(
-        [(agente, excesso) for (agente, _), excesso in avaliados.items()],
-        columns=["agente", "excesso"],
-    )
-    por_plantao["nota"] = (NOTA_MAXIMA - por_plantao["excesso"] / 6).clip(lower=0)
-    return por_plantao.groupby("agente").agg(
+    linhas = []
+    for (agente, inicio), r in avaliados.items():
+        excepcional = r["curtas"] >= 3 and r["segundos"] > 20 * 60
+        duracao = max(0, NOTA_MAXIMA - r["excesso"] / (r["horas"] / 2))
+        franquia = 80 if turnos.loc[agente] == "Noturno" else 20 + minutos_refeicao(agente, "Diurno", inicio.date())
+        linhas.append((agente, r["excesso"], duracao, int(excepcional), r["horas"],
+                       r["pausa_s"] / 60, franquia + r["credito_s"] / 60))
+    base = pd.DataFrame(linhas, columns=["agente", "excesso", "duracao", "excepcional",
+                                         "horas", "pausa_min", "franquia"])
+    resultado = base.groupby("agente").agg(
         plantoes_avaliados_pausas=("excesso", "size"),
         minutos_excedentes_pausas=("excesso", "sum"),
         media_minutos_excedentes_pausa=("excesso", "mean"),
-        pontos_cumprimento_pausas=("nota", "mean"),
-    ).reindex(turnos.index).astype("Float64")
+        nota_duracao_pausas=("duracao", "mean"),
+        dias_excepcionais=("excepcional", "sum"),
+        horas_previstas_avaliadas=("horas", "sum"),
+        minutos_pausas_avaliadas=("pausa_min", "sum"),
+        franquia_acumulada_minutos=("franquia", "sum"),
+    ).astype("Float64").reindex(turnos.index)
+    n = resultado["plantoes_avaliados_pausas"]
+    margem = resultado["margem_pausas"] = (n + 19) // 20
+    extras = (resultado["dias_excepcionais"] - margem).clip(lower=0)
+    frequencia = (10 - 50 * extras / n).clip(lower=0)
+    diurno = turnos.eq("Diurno")
+    resultado["nota_frequencia_pausas"] = frequencia.where(diurno)
+    duracao = resultado["nota_duracao_pausas"]
+    resultado["pontos_cumprimento_pausas"] = duracao.where(~diurno, .8 * duracao + .2 * frequencia)
+    return resultado
 
 
-def montar_dataframe_pontuacoes(dados, periodo, plantoes):
+def calcular_disponibilidade(resumos, pausas):
+    atendidas = resumos["ligacoes_concluidas"].astype("Float64")
+    perdidas = resumos["tentativas_nao_atendidas"].astype("Float64")
+    total = atendidas + perdidas
+    taxa = 100 * atendidas / total.where((total > 0) & (atendidas >= 0) & (perdidas >= 0))
+    nota_atendimento = (10 - (98 - taxa) * 0.5).clip(0, 10)
+    # A franquia compensa os dias entre si, ao contrário do critério de pausas.
+    excesso = (pausas["minutos_pausas_avaliadas"] - pausas["franquia_acumulada_minutos"]).clip(lower=0)
+    previstas = pausas["horas_previstas_avaliadas"]
+    percentual = 100 * excesso / (60 * previstas.where(previstas > 0))
+    nota_horas = (10 - 2 * (percentual - 0.5)).clip(0, 10)
+    return pd.DataFrame({
+        "taxa_atendimento_percentual": taxa,
+        "nota_taxa_atendimento": nota_atendimento,
+        "horas_improdutivas": excesso / 60,
+        "percentual_improdutivo": percentual,
+        "nota_horas_improdutivas": nota_horas,
+        "pontos_horas_improdutivas": 0.7 * nota_atendimento + 0.3 * nota_horas,
+    }).round(2)
+
+
+def montar_dataframe_pontuacoes(dados, periodo, plantoes, banco=BANCO_PADRAO):
     resumos = obter_resumos(dados)
-    jornadas = resumir_plantoes(plantoes, resumos.index, periodo)
+    jornadas = resumir_plantoes(plantoes, resumos.index, periodo, banco)
     turnos = jornadas["turno_premiacao"]
     agilidade = calcular_pontos_agilidade(resumos, turnos)
     pontualidade = jornadas["pontos_pontualidade"].astype("Float64")
     assiduidade = jornadas["pontos_assiduidade"].astype("Float64")
-    pausas = calcular_cumprimento_pausas(dados, periodo, plantoes, turnos).round(2)
-    criterios = pd.DataFrame({"pausas": pausas["pontos_cumprimento_pausas"],"agilidade": agilidade.round(2), "pontualidade": pontualidade.round(2),
+    pausas = calcular_cumprimento_pausas(dados, periodo, plantoes, turnos)
+    disponibilidade = calcular_disponibilidade(resumos, pausas)
+    pausas = pausas.round(2)
+    criterios = pd.DataFrame({"disponibilidade": disponibilidade["pontos_horas_improdutivas"],
+                              "pausas": pausas["pontos_cumprimento_pausas"],"agilidade": agilidade.round(2), "pontualidade": pontualidade.round(2),
                               "assiduidade": assiduidade.round(2)})
     nota_provisoria = pd.Series(pd.NA, index=turnos.index, dtype="Float64")
     for _, grupo in criterios.groupby(turnos):
@@ -457,7 +517,7 @@ def montar_dataframe_pontuacoes(dados, periodo, plantoes):
             "nota_provisoria": nota_provisoria,
             "pontos_qualidade_e_procedimentos": pd.NA,
             "pontos_agilidade": agilidade.round(2),
-            "pontos_horas_improdutivas": pd.NA,
+            "pontos_horas_improdutivas": criterios["disponibilidade"],
             "pontos_cumprimento_pausas": pausas["pontos_cumprimento_pausas"],
             "pontos_pontualidade": pontualidade.round(2),
             "pontos_assiduidade": assiduidade.round(2),
@@ -468,6 +528,7 @@ def montar_dataframe_pontuacoes(dados, periodo, plantoes):
         tabela.join(jornadas.drop(columns=["turno_premiacao", "pontos_pontualidade", "pontos_assiduidade"]))
         .join(resumos)
         .join(indicadores)
+        .join(disponibilidade.drop(columns="pontos_horas_improdutivas"))
         .join(pausas.drop(columns="pontos_cumprimento_pausas"))
         .reset_index()
         .sort_values("agente", key=lambda nomes: nomes.map(chave_alfabetica))
@@ -498,6 +559,12 @@ def criar_metodologia(tolerancia_minutos) -> pd.DataFrame:
                 "Priscylla das 07h às 16h e Clovis das 08h às 17h. Desde 16/12/2026, saídas às 16h24 e 17h24.",
             ),
             (
+                "Exceções de jornada",
+                "Apoio diurno de 14/07 a 01/08/2026 das 11h às 23h, incluindo a reconexão das 19h. "
+                "Jornadas especiais aos sábados das 09h às 13h até 03/10. A partir de 10/10, revezamento com janela de 9h "
+                "incluindo intervalo. Sem horário confirmado, esses sábados ficam fora da pontualidade.",
+            ),
+            (
                 "Dias trabalhados",
                 "Datas distintas de início dos plantões observados. A madrugada do noturno pertence à data do início. "
                 "Férias, folgas e faltas exigem a escala oficial para classificação.",
@@ -505,12 +572,16 @@ def criar_metodologia(tolerancia_minutos) -> pd.DataFrame:
             (
                 "Pontualidade",
                 f"Primeiro login por plantão do turno predominante. Tolerância de {tolerancia_minutos} minuto(s). "
-                "Nota média dos plantões avaliados. Cada plantão começa com 10 e perde 1 ponto a cada 6 minutos além da tolerância, proporcionalmente, até zero. Exige cobertura de pelo menos metade da janela prevista. "
-                "Plantões cortados pelo fim do período ficam fora da nota. O login serve como indicador operacional. A referência de cinco minutos vem do art. 58, § 1º, da CLT, que trata do registro de ponto e prevê limite diário de dez minutos.",
+                "Exige cobertura mínima de 50% e fim previsto dentro do período. Frequência (60%): "
+                "margem de 5% dos plantões avaliados, arredondada para cima. Nota 10 × (1 − atrasos acima da margem / plantões avaliados). "
+                "Gravidade (40%): média de todos os plantões avaliados, inclusive atrasos dentro da margem. "
+                "Cada plantão começa com 10 e perde 1 ponto a cada 6 minutos além da tolerância, proporcionalmente, até zero.",
             ),
             (
                 "Agilidade",
-                "Nota de 0 a 10 calculada por 10 × menor espera média positiva do grupo ÷ espera média do agente. "
+                f"Tempo médio do início do toque até o atendimento. Nota 10 até {METAS_AGILIDADE_SEGUNDOS['Diurno']} s "
+                f"no diurno e {METAS_AGILIDADE_SEGUNDOS['Noturno']} s no noturno. Desconto proporcional de "
+                f"{DESCONTO_AGILIDADE_POR_SEGUNDO} pontos por segundo excedente, até zero. "
                 "A espera do CSV agrega os dois turnos quando o agente atuou em ambos.",
             ),
             (
@@ -523,22 +594,42 @@ def criar_metodologia(tolerancia_minutos) -> pd.DataFrame:
                 "Pendente de avaliação das chamadas e dos procedimentos.",
             ),
             (
+                "Disponibilidade operacional",
+                "70% da nota de atendimento e 30% da nota de horas improdutivas. Notas entre zero e 10. "
+                "Taxa estimada = 100 × ligações concluídas / (concluídas + tentativas não atendidas) no período inteiro, incluindo trocas de turno. "
+                "Nota 10 a partir de 98%, menos 0,5 por ponto percentual abaixo. Sem oportunidades ou plantões avaliáveis, nota pendente.",
+            ),
+            (
                 "Horas improdutivas",
-                "Pendente de classificação das atividades. O percentual de pausa "
-                "é descritivo e inclui todos os motivos.",
+                "Somam-se Pausa 10, refeição e pausa noturna nos plantões avaliados. Franquia acumulada de 50 min por plantão diurno, "
+                "nas jornadas especiais 20 min mais a refeição aplicável e 80 à noite mais a Pausa 10 usada (até 10 min por pausa e 20 por noite). "
+                "Excesso sobre as horas previstas avaliadas até 0,5% vale 10. Desconto de 2 pontos por ponto percentual adicional.",
             ),
             (
                 "Cumprimento das pausas",
-                "No turno predominante, avalia o excesso sobre 10 min por Pausa 10, sobre 30 min no dia ou 20 min à noite para a primeira refeição, e sobre 60 min para a primeira pausa noturna do plantão da noite. Refeições extras e pausas noturnas fora da regra contam integralmente. Banheiro, operacional e Pausa 2 ficam fora. A nota do plantão começa em 10 e perde 1 ponto a cada 6 minutos excedentes, com piso zero. A nota final é a média dos plantões avaliados.",
+                "Turno predominante e pelo menos metade da jornada registrada. Pausa 10 nos dois turnos, "
+                "primeira refeição de 30 min (dia), 20 min (noite) ou 60 min (jornada especial até 07/10/2026, depois 30 min, mudança estimada). Sábado de 4h sem avaliação de refeição. Primeira pausa noturna de 60 min à noite. "
+                "Tolerância de 1 min por pausa permitida. Repetições de refeição ou pausa noturna e pausa noturna diurna contam integralmente. "
+                "Banheiro, Pausa 2 e operacional ficam fora.",
+            ),
+            (
+                "Duração das pausas",
+                "Média das notas por plantão. De 10 até zero, desconto de 1 ponto a cada 6 min excedentes em 12h ou 4,5 min em 9h e 2 min em 4h. "
+                "Vale 100% no noturno e 80% no diurno.",
+            ),
+            (
+                "Frequência das pausas",
+                "20% no diurno. Plantão excepcional com 3 ou mais Pausas 10 somando mais de 20 min, computando até 11 min por pausa. "
+                "Margem de 5% dos plantões avaliados arredondada para cima. Nota de 10 menos 50 vezes a fração de plantões acima da margem, com piso zero.",
             ),
             (
                 "Assiduidade",
-                "Nota provisória de 0 a 10 pela proporção de dias previstos com login. Entre o primeiro e o último dia registrados, estima 12×36 pela alternância mais frequente e presume segunda a sexta para Priscylla e Clovis. Sequências de mais de cinco plantões previstos sem login são férias presumidas e saem do cálculo. Feriados, trocas e justificativas aguardam confirmação. Em caso de empate na alternância, a nota fica pendente.",
+                "Nota 10 menos 2 pontos por falta injustificada confirmada pela administração na campanha, com mínimo zero. "
+                "Férias, folgas e ausências justificadas ficam fora. Sem confirmação, a nota fica pendente.",
             ),
             (
                 "Tentativas não atendidas",
-                "Contagem de eventos RINGNOANSWER. As chamadas concluídas "
-                "vêm de outra consulta, então essas contagens não formam uma taxa de atendimento.",
+                "Cada RINGNOANSWER representa uma tentativa que passou ao próximo operador. A taxa considera oportunidades individuais.",
             ),
             (
                 "Exclusões",
@@ -581,19 +672,20 @@ def exportar_excel(tabela, caminho_excel, plantoes, tolerancia_minutos) -> None:
             metodologia[f"B{linha}"].alignment = Alignment(
                 wrap_text=True, vertical="center"
             )
-            metodologia.row_dimensions[linha].height = 60
+            metodologia.row_dimensions[linha].height = 100
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--csv", type=Path, default=CSV_PADRAO)
+    parser.add_argument("--banco", type=Path, default=BANCO_PADRAO)
     parser.add_argument("--excel", type=Path, default=EXCEL_PADRAO)
     parser.add_argument("--tolerancia-minutos", type=int, default=TOLERANCIA_LOGIN_MINUTOS)
     args = parser.parse_args()
     dados = ler_csv(args.csv)
     periodo = obter_periodo_utc(dados)
     plantoes = apurar_plantoes(dados, periodo, args.tolerancia_minutos)
-    tabela = montar_dataframe_pontuacoes(dados, periodo, plantoes)
+    tabela = montar_dataframe_pontuacoes(dados, periodo, plantoes, args.banco)
     exportar_excel(tabela, args.excel, plantoes, args.tolerancia_minutos)
     print(f"{len(tabela)} agentes. Excel gerado em {args.excel}")
 

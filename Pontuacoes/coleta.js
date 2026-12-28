@@ -1,8 +1,8 @@
 (() => {
   "use strict";
 
-  // Mude para true quando quiser incluir dezembro de 2026.
-  const INCLUIR_DEZEMBRO = false;
+  // Inclui dezembro até o instante da execução, limitado ao fim de 2026.
+  const INCLUIR_DEZEMBRO = true;
 
   if (location.origin !== "https://callmetrics.pabxflex.cloud") {
     console.error("[Coleta] Abra o dashboard do CallMetrics nesta aba.");
@@ -126,7 +126,7 @@
       ORDER BY agent_name
     `)]);
     const agentes = [...new Set(lista.agente.map(linha => linha.agent_name)
-      .filter(nome => typeof nome === "string" && nome.trim()))];
+      .filter(nome => typeof nome === "string" && nome.trim() && !/^ADNA(?:\s|$)/i.test(nome.trim())))];
 
     if (!agentes.length) {
       throw new Error("O seletor não retornou agentes para o período.");

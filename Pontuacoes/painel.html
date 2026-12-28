@@ -14,7 +14,7 @@ header{border-bottom:1px solid var(--line);background:#111d19}.top,.wrap{width:m
 </style>
 </head>
 <body>
-<header><div class="top"><a class="brand" href="/"><span class="mark" aria-hidden="true">A</span> ARGOS <small>Premiação de Atendimento</small></a><nav aria-label="Navegação"><a href="/">Ranking</a><a href="/pontuacoes">Pontuações</a><a href="/transparencia">Transparência</a></nav></div></header>
+<header><div class="top"><a class="brand" href="/"><span class="mark" aria-hidden="true">A</span> ARGOS <small>Premiação de Atendimento</small></a><nav aria-label="Navegação"><a href="/">Administração</a><a href="/apresentacao" target="_blank" rel="noopener">Destaques</a><a href="/pontuacoes">Pontuações</a><a href="/transparencia">Transparência</a></nav></div></header>
 <main class="wrap" id="conteudo" aria-live="off"><p>Carregando dados…</p></main>
 <script>
 const main = document.querySelector('main');
@@ -96,18 +96,23 @@ function origem(c, chave) {
 }
 
 function linhaEditor(c, chave) {
+  if (chave === 'pontos_assiduidade') {
+    return `<tr data-agente="${esc(c.agente)}"><td>${esc(c.agente)}</td><td>${esc(c.turno)}</td>
+      <td class="atual">${nota(c.notas[chave])}</td><td>${esc(c.dias_trabalhados)}</td>
+      <td><input class="nota" type="number" min="0" max="365" step="1" aria-label="Faltas injustificadas de ${esc(c.agente)}" value="${esc(c.faltas_injustificadas)}" placeholder="Pendente"></td></tr>`;
+  }
   const manual = c.manuais[chave];
   const auto = c.automaticas[chave];
-  return `<tr data-agente="${esc(c.agente)}"><td>${esc(c.agente)}</td><td>${esc(c.turno || 'Pendente')}</td><td class="atual">${nota(c.notas[chave])}</td>${chave === 'pontos_assiduidade' ? `<td>${esc(c.dias_trabalhados)}</td><td>${esc(c.dias_previstos ?? '—')}</td><td>${esc(c.dias_sem_registro ?? '—')}</td><td>${esc(c.dias_ferias ?? '—')}</td><td>${esc(c.periodos_ferias || '—')}</td>` : ''}${chave === 'pontos_cumprimento_pausas' ? `<td>${esc(c.plantoes_pausas ?? '—')}</td><td>${nota(c.excesso_pausas)}</td><td>${nota(c.media_excesso_pausas)}</td>` : ''}<td class="origem">${origem(c, chave)}</td><td>
+  return `<tr data-agente="${esc(c.agente)}"><td>${esc(c.agente)}</td><td>${esc(c.turno || 'Pendente')}</td><td class="atual">${nota(c.notas[chave])}</td>${chave === 'pontos_pontualidade' ? Object.keys(estado.campos_pontualidade).map(k => `<td>${nota(c.pontualidade[k])}</td>`).join('') : ''}${chave === 'pontos_horas_improdutivas' ? Object.keys(estado.campos_disponibilidade).map(k => `<td>${nota(c.disponibilidade[k])}</td>`).join('') : ''}${chave === 'pontos_cumprimento_pausas' ? `<td>${esc(c.plantoes_pausas ?? '—')}</td><td>${nota(c.excesso_pausas)}</td><td>${nota(c.media_excesso_pausas)}</td><td>${nota(c.pausas.nota_duracao_pausas)}</td><td>${c.turno === 'Diurno' ? nota(c.pausas.dias_excepcionais) : '—'}</td><td>${c.turno === 'Diurno' ? nota(c.pausas.margem_pausas) : '—'}</td><td>${nota(c.pausas.nota_frequencia_pausas)}</td>` : ''}<td class="origem">${origem(c, chave)}</td><td>
     <input class="nota" type="number" min="0" max="10" step="0.01" inputmode="decimal" aria-label="Nota manual de ${esc(c.agente)}" value="${esc(manual)}" placeholder="${auto == null ? '—' : nota(auto)}">
-    </td></tr>`;
+    </td><td><input type="text" maxlength="500" aria-label="Justificativa de ${esc(c.agente)}" value="${esc(c.justificativas[chave])}" placeholder="Sem dados sensíveis"></td></tr>`;
 }
 
 function exibirEditor() {
-  main.innerHTML = cabecalho('Pontuações') + '<p>Informe notas manuais de 0 a 10. Apague uma nota manual para recuperar a nota automática ou voltar a deixar o critério pendente.</p>'
+  main.innerHTML = cabecalho('Pontuações') + '<p>Em Assiduidade, informe o total de faltas injustificadas da campanha, inclusive zero. Nos demais critérios, informe notas manuais de 0 a 10. Apague uma nota manual para recuperar a nota automática ou voltar a deixar o critério pendente.</p>'
     + Object.entries(estado.categorias).map(([chave, nome], i) => `<details class="panel editor"${i === 0 ? ' open' : ''}>
       <summary>${esc(nome)} <span>${estado.colaboradores.length} colaboradores</span></summary>
-      <form data-categoria="${esc(chave)}"><div class="scroll"><table aria-label="${esc(nome)}"><thead><tr><th>Colaborador</th><th>Turno</th><th>Nota atual</th>${chave === 'pontos_assiduidade' ? '<th>Dias trabalhados registrados</th><th>Dias previstos após ajuste</th><th>Previstos sem registro</th><th>Dias de férias presumidos</th><th>Períodos de férias presumidos</th>' : ''}${chave === 'pontos_cumprimento_pausas' ? '<th>Plantões avaliados</th><th>Excesso total (min)</th><th>Excesso médio por plantão (min)</th>' : ''}<th>Origem</th><th>Nota manual</th></tr></thead>
+      <form data-categoria="${esc(chave)}"><div class="scroll"><table aria-label="${esc(nome)}"><thead><tr><th>Colaborador</th><th>Turno</th><th>Nota atual</th>${chave === 'pontos_pontualidade' ? Object.values(estado.campos_pontualidade).map(t => `<th>${esc(t)}</th>`).join('') : ''}${chave === 'pontos_horas_improdutivas' ? Object.values(estado.campos_disponibilidade).map(t => `<th>${esc(t)}</th>`).join('') : ''}${chave === 'pontos_cumprimento_pausas' ? '<th>Plantões avaliados</th><th>Excesso total (min)</th><th>Excesso médio por plantão (min)</th><th>Duração / 10</th><th>Dias excepcionais</th><th>Margem em dias</th><th>Frequência / 10</th>' : ''}${chave === 'pontos_assiduidade' ? '<th>Dias registrados</th><th>Faltas injustificadas na campanha (−2 pontos por falta)</th>' : '<th>Origem</th><th>Nota manual</th><th>Justificativa interna da nota manual</th>'}</tr></thead>
       <tbody>${estado.colaboradores.map(c => linhaEditor(c, chave)).join('')}</tbody></table></div>
       <div class="acoes"><button class="primary">Salvar notas</button><span class="mensagem" role="status"></span></div></form>
       </details>`).join('');
@@ -116,22 +121,31 @@ function exibirEditor() {
     const chave = form.dataset.categoria;
     const mensagem = form.querySelector('.mensagem');
     const linhas = [...form.querySelectorAll('[data-agente]')];
+    const motivos = {};
     const alteracoes = Object.fromEntries(linhas.flatMap(linha => {
       const agente = linha.dataset.agente;
       const anterior = estado.colaboradores.find(c => c.agente === agente).manuais[chave] ?? null;
       const input = linha.querySelector('input');
       const valor = input.value === '' ? null : input.valueAsNumber;
-      return valor === anterior ? [] : [[agente, valor]];
+      if (chave === 'pontos_assiduidade') {
+        const atual = estado.colaboradores.find(c => c.agente === agente).faltas_injustificadas;
+        return valor === atual ? [] : [[agente, valor]];
+      }
+      motivos[agente] = valor === null ? '' : linha.querySelector('input[type=text]').value.trim();
+      const original = estado.colaboradores.find(c => c.agente === agente).justificativas[chave];
+      return valor === anterior && motivos[agente] === original ? [] : [[agente, valor]];
     }));
     mensagem.className = 'mensagem';
     if (!Object.keys(alteracoes).length) { mensagem.textContent = 'Nenhuma alteração para salvar.'; return; }
     const campos = [...form.querySelectorAll('input, button')];
     campos.forEach(campo => campo.disabled = true);
     try {
-      estado = await api('/api/notas', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({categoria:chave, notas:alteracoes})});
+      estado = await api('/api/notas', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({categoria:chave, notas:alteracoes, motivos})});
       for (const linha of linhas) {
         const c = estado.colaboradores.find(item => item.agente === linha.dataset.agente);
         linha.querySelector('.atual').textContent = nota(c.notas[chave]);
+        if (chave === 'pontos_assiduidade') continue;
+        linha.querySelector('input[type=text]').value = c.justificativas[chave];
         linha.querySelector('.origem').textContent = origem(c, chave);
       }
       mensagem.classList.add('sucesso');

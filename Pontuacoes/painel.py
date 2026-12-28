@@ -1,6 +1,7 @@
 """Painel local de premiação. Execute com python Pontuacoes/painel.py."""
 
 import argparse
+from html import escape
 from contextlib import closing
 from decimal import Decimal
 from http import HTTPStatus
@@ -8,6 +9,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import IPv4Address
 import json
 import math
+import ssl
+import operadores
 from pathlib import Path
 import sqlite3
 from urllib.parse import parse_qs, urlsplit
@@ -16,16 +19,36 @@ import pandas as pd
 
 from gerar_pontuacoes import (
     CSV_PADRAO, FUSO, PASTA, TOLERANCIA_LOGIN_MINUTOS, apurar_plantoes, chave_alfabetica, colaboradora_desligada, criar_metodologia,
-    ler_csv, montar_dataframe_pontuacoes, obter_periodo_utc,
+    calcular_assiduidade, campanha_assiduidade, ler_faltas, ler_csv, montar_dataframe_pontuacoes, obter_periodo_utc,
 )
 
 CATEGORIAS = {
     "pontos_qualidade_e_procedimentos": "Qualidade e procedimentos",
     "pontos_agilidade": "Agilidade",
-    "pontos_horas_improdutivas": "Horas improdutivas",
+    "pontos_horas_improdutivas": "Disponibilidade operacional",
     "pontos_cumprimento_pausas": "Cumprimento das pausas",
     "pontos_pontualidade": "Pontualidade",
     "pontos_assiduidade": "Assiduidade",
+}
+CAMPOS_PONTUALIDADE = {
+    "plantoes_avaliados_pontualidade": "Plantões avaliados para pontualidade",
+    "atrasos_registrados": "Atrasos além da tolerância",
+    "margem_atrasos": "Margem de 5% (plantões)",
+    "atrasos_excedentes": "Atrasos acima da margem",
+    "nota_frequencia_pontualidade": "Frequência (60%)",
+    "nota_gravidade_atrasos": "Gravidade (40%)",
+}
+CAMPOS_DISPONIBILIDADE = {
+    "ligacoes_concluidas": "Concluídas",
+    "tentativas_nao_atendidas": "Não atendidas",
+    "taxa_atendimento_percentual": "Atendimento (%)",
+    "nota_taxa_atendimento": "Nota atendimento (70%)",
+    "horas_previstas_avaliadas": "Horas previstas avaliadas",
+    "minutos_pausas_avaliadas": "Pausas consideradas (min)",
+    "franquia_acumulada_minutos": "Franquia acumulada (min)",
+    "horas_improdutivas": "Horas improdutivas",
+    "percentual_improdutivo": "Improdutividade (%)",
+    "nota_horas_improdutivas": "Nota de horas (30%)",
 }
 TURNOS = ("Diurno", "Noturno")
 ROTAS = ("/", "/pontuacoes", "/transparencia")
@@ -81,7 +104,8 @@ class Painel:
         dados = ler_csv(csv)
         periodo = obter_periodo_utc(dados)
         plantoes = apurar_plantoes(dados, periodo, tolerancia)
-        tabela = montar_dataframe_pontuacoes(dados, periodo, plantoes)
+        self.intervalo = periodo
+        tabela = montar_dataframe_pontuacoes(dados, periodo, plantoes, banco)
         self.automaticas = json.loads(tabela.to_json(orient="records"))
         self.agentes = {linha["agente"] for linha in self.automaticas}
         self.periodo = [data.tz_convert(FUSO).strftime("%d/%m/%Y") for data in periodo]
@@ -99,13 +123,39 @@ class Painel:
                 )
             """)
 
+            conexao.execute("""
+                CREATE TABLE IF NOT EXISTS justificativas (
+                    periodo TEXT, agente TEXT, categoria TEXT, motivo TEXT NOT NULL,
+                    PRIMARY KEY (periodo, agente, categoria)
+                )
+            """)
+
+            conexao.execute("""
+                CREATE TABLE IF NOT EXISTS faltas (
+                    campanha TEXT, agente TEXT, quantidade INTEGER NOT NULL CHECK(quantidade BETWEEN 0 AND 365),
+                    PRIMARY KEY (campanha, agente)
+                )
+            """)
+
     def conectar(self):
         return sqlite3.connect(self.banco)
 
-    def salvar(self, categoria, notas):
-        if categoria not in CATEGORIAS or not isinstance(notas, dict) or not notas:
+    def salvar(self, categoria, notas, motivos):
+        if not isinstance(motivos, dict) or categoria not in CATEGORIAS or not isinstance(notas, dict) or not notas:
             raise ValueError("Selecione uma categoria e informe as alterações.")
+        if categoria == "pontos_assiduidade":
+            with closing(self.conectar()) as db, db:
+                for agente, quantidade in notas.items():
+                    if agente not in self.agentes or quantidade is None:
+                        raise ValueError("Informe as faltas confirmadas de cada participante alterado.")
+                    calcular_assiduidade(quantidade)
+                    db.execute("INSERT OR REPLACE INTO faltas VALUES (?, ?, ?)",
+                               (campanha_assiduidade(self.intervalo), agente, quantidade))
+            return
         for agente, nota in notas.items():
+            motivo = motivos.get(agente, "")
+            if not isinstance(motivo, str) or len(motivo) > 500:
+                raise ValueError("Use até 500 caracteres para a justificativa.")
             if agente not in self.agentes:
                 raise ValueError("Colaborador inválido.")
             if nota is not None and (
@@ -115,6 +165,9 @@ class Painel:
         with closing(self.conectar()) as conexao, conexao:
             for agente, nota in notas.items():
                 chave = (self.escopo, agente, categoria)
+                conexao.execute("DELETE FROM justificativas WHERE periodo=? AND agente=? AND categoria=?", chave)
+                if nota is not None and motivos.get(agente, "").strip():
+                    conexao.execute("INSERT INTO justificativas VALUES (?, ?, ?, ?)", (*chave, motivos[agente].strip()))
                 if nota is None:
                     conexao.execute("DELETE FROM notas WHERE periodo=? AND agente=? AND categoria=?", chave)
                 else:
@@ -127,34 +180,73 @@ class Painel:
         with closing(self.conectar()) as conexao:
             manuais = {
                 (agente, categoria): nota for agente, categoria, nota in conexao.execute(
-                    "SELECT agente, categoria, nota FROM notas WHERE periodo=?", (self.escopo,)
+                    "SELECT agente, categoria, nota FROM notas WHERE periodo=? AND categoria != 'pontos_assiduidade'", (self.escopo,)
                 )
             }
+            motivos = {(a, c): m for a, c, m in conexao.execute(
+                "SELECT agente, categoria, motivo FROM justificativas WHERE periodo=?", (self.escopo,)
+            )}
+        faltas = ler_faltas(self.banco, self.intervalo)
         colaboradores = []
         for linha in self.automaticas:
             agente = linha["agente"]
+            linha = {**linha, "pontos_assiduidade": calcular_assiduidade(faltas.get(agente))}
             colaboradores.append({
                 "agente": agente, "turno": linha["turno_premiacao"],
                 "dias_trabalhados": linha["dias_trabalhados_registrados"],
-                "dias_previstos": linha["dias_previstos_estimados"],
-                "dias_sem_registro": linha["dias_previstos_sem_registro"],
+                "faltas_injustificadas": faltas.get(agente),
                 "plantoes_pausas": linha["plantoes_avaliados_pausas"],
                 "excesso_pausas": linha["minutos_excedentes_pausas"],
                 "media_excesso_pausas": linha["media_minutos_excedentes_pausa"],
-                "dias_ferias": linha["dias_ferias_presumidas"],
-                "periodos_ferias": linha["periodos_ferias_presumidas"],
+                "justificativas": {c: motivos.get((agente, c), "") for c in CATEGORIAS},
+                "pontualidade": {k: linha[k] for k in CAMPOS_PONTUALIDADE},
+                "disponibilidade": {k: linha[k] for k in CAMPOS_DISPONIBILIDADE},
+                "pausas": {k: linha[k] for k in ("nota_duracao_pausas", "dias_excepcionais", "margem_pausas", "nota_frequencia_pausas")},
                 "automaticas": {chave: linha[chave] for chave in CATEGORIAS},
                 "manuais": {chave: manuais[(agente, chave)] for chave in CATEGORIAS if (agente, chave) in manuais},
                 "notas": {chave: manuais.get((agente, chave), linha[chave]) for chave in CATEGORIAS},
             })
         return {
             "categorias": CATEGORIAS, "colaboradores": colaboradores,
+            "campos_pontualidade": CAMPOS_PONTUALIDADE,
+            "campos_disponibilidade": CAMPOS_DISPONIBILIDADE,
             "rankings": calcular_rankings(colaboradores), "periodo": self.periodo,
             "metodologia": self.metodologia, "arquivo": self.csv.name,
             "total_csv": len(self.bruto),
             "tipos_csv": sorted(self.bruto["tipo_registro"].unique().tolist()),
             "excluidos": sorted(set(self.bruto["agente"].str.split().str.join(" ")) - self.agentes, key=chave_alfabetica),
         }
+
+    def regras_individuais(self):
+        for titulo, regra in self.metodologia:
+            if titulo not in ("Exclusões", "Jornadas de referência", "Tentativas não atendidas"):
+                yield titulo, regra.replace("Priscylla e Clovis", "jornadas especiais")
+
+    def apresentacao(self):
+        estado = self.estado()
+        regras = dict(self.metodologia)
+        regras["Assiduidade"] = regras["Assiduidade"].replace("Priscylla e Clovis", "jornadas especiais")
+        partes = []
+        for turno, grupo in estado["rankings"].items():
+            criterios = ", ".join(CATEGORIAS[c] for c in grupo["criterios"])
+            partes.append(f'<section id="{turno}"><h2>{turno}</h2><p>Média de {criterios or "critérios pendentes"}.</p>')
+            partes.append('<div class="podio">')
+            for item in grupo["geral"]:
+                if item["posicao"] <= 3:
+                    partes.append(cartao(item, "Geral"))
+            partes.append('</div><h3>Destaques por categoria</h3><div class="grade">')
+            for chave in grupo["criterios"]:
+                for item in grupo["categorias"][chave]:
+                    if item["posicao"] == 1:
+                        partes.append(cartao(item, CATEGORIAS[chave]))
+            partes.append("</div></section>")
+        partes.append('<section id="regras"><h2>Como calculamos as notas</h2><p>Média simples dos critérios com notas para todo o turno. Empates compartilham a posição.</p>')
+        for chave in ("Turno de premiação", "Agilidade", "Pontualidade", "Assiduidade",
+                      "Cumprimento das pausas", "Duração das pausas", "Frequência das pausas",
+                      "Qualidade e procedimentos", "Disponibilidade operacional", "Horas improdutivas"):
+            partes.append(f"<details><summary>{chave}</summary><p>{escape(regras[chave])}</p></details>")
+        modelo = (PASTA / "apresentacao.html").read_text("utf8")
+        return modelo.replace("{{periodo}}", " a ".join(self.periodo)).replace("{{conteudo}}", "".join(partes) + "</section>").encode()
 
     def consultar_csv(self, filtro, tipo, pagina):
         dados = self.bruto
@@ -168,6 +260,12 @@ class Painel:
         inicio = (pagina - 1) * TAMANHO_PAGINA
         return {"colunas": dados.columns.tolist(), "linhas": dados.iloc[inicio:inicio + TAMANHO_PAGINA].values.tolist(),
                 "pagina": pagina, "paginas": paginas, "total": len(dados)}
+
+
+def cartao(item, categoria):
+    nota = f"{item['nota']:.2f}".replace(".", ",")
+    return (f'<article><small>{escape(categoria)} · {item["posicao"]}º</small>'
+            f'<strong>{escape(item["agente"])}</strong><b>{nota} / 10</b></article>')
 
 
 class Requisicoes(BaseHTTPRequestHandler):
@@ -196,7 +294,13 @@ class Requisicoes(BaseHTTPRequestHandler):
             return self.json({"erro": "Endereço inválido."}, HTTPStatus.FORBIDDEN)
         url = urlsplit(self.path)
         painel = self.server.painel
-        if url.path in ROTAS:
+        if self.server.operadores:
+            return operadores.atender(self, url.path)
+        if url.path == "/apresentacao" or (url.path == "/" and not self.server.administrativo):
+            self.responder(painel.apresentacao(), "text/html; charset=utf-8")
+        elif not self.server.administrativo:
+            self.json({"erro": "Página não encontrada."}, HTTPStatus.NOT_FOUND)
+        elif url.path in ROTAS:
             self.responder(painel.arquivo_html, "text/html; charset=utf-8")
         elif url.path == "/api/painel":
             self.json(painel.estado())
@@ -211,10 +315,13 @@ class Requisicoes(BaseHTTPRequestHandler):
             self.json({"erro": "Página não encontrada."}, HTTPStatus.NOT_FOUND)
 
     def do_POST(self):
-        if urlsplit(self.path).path != "/api/notas":
+        esquema = "https" if self.server.https else "http"
+        if not self.host_permitido() or self.headers.get("Origin") != f"{esquema}://{self.headers.get('Host')}":
+            return self.json({"erro": "Origem inválida."}, HTTPStatus.FORBIDDEN)
+        if self.server.operadores:
+            return operadores.atender(self, urlsplit(self.path).path)
+        if not self.server.administrativo or urlsplit(self.path).path != "/api/notas":
             return self.json({"erro": "Página não encontrada."}, HTTPStatus.NOT_FOUND)
-        if not self.host_permitido() or self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
-            return self.json({"erro": "Abra o painel pelo endereço exibido no terminal para editar."}, HTTPStatus.FORBIDDEN)
         try:
             tamanho = int(self.headers.get("Content-Length", "0"))
             if self.headers.get_content_type() != "application/json" or not 0 < tamanho <= 65536:
@@ -222,7 +329,7 @@ class Requisicoes(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(tamanho))
             if not isinstance(payload, dict) or not isinstance(payload.get("categoria"), str):
                 raise ValueError("Selecione uma categoria válida.")
-            self.server.painel.salvar(payload["categoria"], payload.get("notas"))
+            self.server.painel.salvar(payload["categoria"], payload.get("notas"), payload.get("motivos", {}))
         except ValueError as erro:
             return self.json({"erro": str(erro)}, HTTPStatus.BAD_REQUEST)
         except sqlite3.Error:
@@ -234,6 +341,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--csv", type=Path, default=CSV_PADRAO)
     parser.add_argument("--banco", type=Path, default=PASTA / "data" / "notas_painel.sqlite3")
+    modo = parser.add_mutually_exclusive_group()
+    modo.add_argument("--operadores", action="store_true")
+    modo.add_argument("--emitir", metavar="NOME")
+    modo.add_argument("--revogar", metavar="NOME")
+    parser.add_argument("--empresa", default="Argos")
+    parser.add_argument("--certificado", type=Path)
+    parser.add_argument("--chave", type=Path)
+    modo.add_argument("--apresentacao", action="store_true", help="Disponibiliza somente os destaques.")
     parser.add_argument("--porta", type=int, default=8000)
     parser.add_argument(
         "--host", type=IPv4Address, default="127.0.0.1",
@@ -243,10 +358,35 @@ def main():
     args = parser.parse_args()
     if args.host.is_unspecified:
         parser.error("--host deve ser o IPv4 da máquina na rede, como 192.168.1.50.")
+    if bool(args.certificado) != bool(args.chave):
+        parser.error("Informe --certificado e --chave juntos.")
+    if not args.host.is_loopback and not args.apresentacao and not (args.operadores and args.certificado):
+        parser.error("Administração somente local. Na rede, use --operadores com certificado e chave ou --apresentacao.")
     painel = Painel(args.csv, args.banco, args.tolerancia_minutos)
+    acessos = None
+    if args.operadores or args.emitir is not None or args.revogar is not None:
+        acessos = operadores.Acessos(args.banco.with_suffix(".acessos.sqlite3"))
+    if args.emitir is not None or args.revogar is not None:
+        nome = args.emitir if args.emitir is not None else args.revogar
+        nomes = [a for a in painel.agentes if chave_alfabetica(a) == chave_alfabetica(nome)]
+        if len(nomes) != 1:
+            parser.error("Informe o nome completo de um participante deste período.")
+        print(acessos.emitir(nomes[0], args.revogar is not None) or "Acesso revogado.")
+        return
     with ThreadingHTTPServer((str(args.host), args.porta), Requisicoes) as servidor:
         servidor.painel = painel
-        print(f"Painel disponível em http://{args.host}:{servidor.server_port}", flush=True)
+        servidor.operadores = args.operadores
+        servidor.empresa = args.empresa
+        servidor.acessos = acessos
+        servidor.https = bool(args.certificado)
+        if servidor.https:
+            contexto = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            contexto.load_cert_chain(args.certificado, args.chave)
+            servidor.socket = contexto.wrap_socket(servidor.socket, server_side=True)
+        servidor.administrativo = args.host.is_loopback and not (args.apresentacao or args.operadores)
+        print("Administração local" if servidor.administrativo else "Área individual" if args.operadores else "Somente apresentação")
+        esquema = "https" if servidor.https else "http"
+        print(f"Painel disponível em {esquema}://{args.host}:{servidor.server_port}", flush=True)
         try:
             servidor.serve_forever()
         except KeyboardInterrupt:

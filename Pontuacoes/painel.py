@@ -226,20 +226,27 @@ class Painel:
         estado = self.estado()
         regras = dict(self.metodologia)
         regras["Assiduidade"] = regras["Assiduidade"].replace("Priscylla e Clovis", "jornadas especiais")
-        partes = []
+        partes = ['<div class="tabs" role="group" aria-label="Turno"><button type="button" data-turno="Diurno" aria-pressed="true">Diurno</button><button type="button" data-turno="Noturno" aria-pressed="false">Noturno</button></div>']
         for turno, grupo in estado["rankings"].items():
             criterios = ", ".join(CATEGORIAS[c] for c in grupo["criterios"])
-            partes.append(f'<section id="{turno}"><h2>{turno}</h2><p>Média de {criterios or "critérios pendentes"}.</p>')
+            partes.append(f'<section class="turno" data-turno-painel="{turno}"{(" hidden" if turno != "Diurno" else "")}><p>Média de {escape(criterios or "critérios pendentes")}.</p><h2>Pódio geral</h2>')
             partes.append('<div class="podio">')
+            # Keep the podium to three visible people, even when a tie adds names.
+            for item in grupo["geral"][:3]:
+                partes.append(cartao(item, "Geral"))
+            partes.append('</div><details class="totais"><summary>Ver notas totais</summary><div class="scroll"><table><thead><tr><th>Posição</th><th>Colaborador</th><th>Nota geral</th>')
+            partes.extend(f'<th>{escape(CATEGORIAS[chave])}</th>' for chave in CATEGORIAS)
+            partes.append('</tr></thead><tbody>')
             for item in grupo["geral"]:
-                if item["posicao"] <= 3:
-                    partes.append(cartao(item, "Geral"))
-            partes.append('</div><h3>Destaques por categoria</h3><div class="grade">')
-            for chave in grupo["criterios"]:
-                for item in grupo["categorias"][chave]:
-                    if item["posicao"] == 1:
-                        partes.append(cartao(item, CATEGORIAS[chave]))
-            partes.append("</div></section>")
+                colaborador = next(c for c in estado["colaboradores"] if c["agente"] == item["agente"])
+                total = f'{item["nota"]:.2f}'.replace(".", ",")
+                partes.append(f'<tr><td>{item["posicao"]}º</td><td>{escape(item["agente"])}</td><td>{total}</td>')
+                for chave in CATEGORIAS:
+                    nota_categoria = colaborador["notas"][chave]
+                    exibicao = f"{nota_categoria:.2f}".replace(".", ",") if nota_categoria is not None else "—"
+                    partes.append(f"<td>{exibicao}</td>")
+                partes.append('</tr>')
+            partes.append('</tbody></table></div></details></section>')
         partes.append('<section id="regras"><h2>Como calculamos as notas</h2><p>Média simples dos critérios com notas para todo o turno. Empates compartilham a posição.</p>')
         for chave in ("Turno de premiação", "Agilidade", "Pontualidade", "Assiduidade",
                       "Cumprimento das pausas", "Duração das pausas", "Frequência das pausas",
@@ -264,7 +271,8 @@ class Painel:
 
 def cartao(item, categoria):
     nota = f"{item['nota']:.2f}".replace(".", ",")
-    return (f'<article><small>{escape(categoria)} · {item["posicao"]}º</small>'
+    medalha = {1: "🥇", 2: "🥈", 3: "🥉"}.get(item["posicao"], "")
+    return (f'<article class="lugar-{item["posicao"]}"><small>{medalha} {escape(categoria)} · {item["posicao"]}º</small>'
             f'<strong>{escape(item["agente"])}</strong><b>{nota} / 10</b></article>')
 
 

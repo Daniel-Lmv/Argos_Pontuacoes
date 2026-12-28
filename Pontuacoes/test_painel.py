@@ -95,17 +95,20 @@ class TestPainel(TestCase):
         dados = pd.DataFrame(registros, columns=["agente","inicio_pausa","fim_pausa","motivo_pausa","tipo_registro"])
         notas = g.calcular_cumprimento_pausas(dados, periodo, plantoes, turnos)["pontos_cumprimento_pausas"]
         self.assertAlmostEqual(notas["A"], 9.2)
-        self.assertAlmostEqual(notas["B"], 8)
+        self.assertAlmostEqual(notas["B"], 9)
         self.assertTrue(pd.isna(notas["C"]))
 
         apuracao = g.calcular_cumprimento_pausas(dados, periodo, plantoes, turnos)
-        self.assertEqual(apuracao.loc["B", "franquia_acumulada_minutos"], 90)
+        self.assertEqual(apuracao.loc["B", "franquia_acumulada_minutos"], 80)
+        self.assertEqual(apuracao.loc["B", "minutos_pausas_avaliadas"], 67)
         self.assertEqual(apuracao.loc["A", "minutos_pausas_avaliadas"], 37)
-        for hora, minutos, esperado in [(5, 4, 94), (7, 9, 100)]:
+        for hora, minutos in [(5, 4), (7, 9)]:
             inicio = noite.tz_localize(g.FUSO) + pd.Timedelta(hours=hora)
             dados.loc[len(dados)] = ["B", inicio, inicio+pd.Timedelta(minutes=minutos), "PAUSA10", "pausa"]
             apuracao = g.calcular_cumprimento_pausas(dados, periodo, plantoes, turnos)
-            self.assertEqual(apuracao.loc["B", "franquia_acumulada_minutos"], esperado)
+            self.assertEqual(apuracao.loc["B", "franquia_acumulada_minutos"], 80)
+            self.assertEqual(apuracao.loc["B", "minutos_pausas_avaliadas"], 67)
+            self.assertEqual(apuracao.loc["B", "nota_duracao_pausas"], 9)
 
     def test_disponibilidade(self):
         import pandas as pd

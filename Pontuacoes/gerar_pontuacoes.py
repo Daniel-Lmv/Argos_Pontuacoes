@@ -405,7 +405,7 @@ def calcular_cumprimento_pausas(dados, periodo, plantoes, turnos):
             continue
         inicio, fim = inicio.tz_localize(FUSO), fim.tz_localize(FUSO)
         if fim <= periodo[1] + pd.Timedelta(milliseconds=1):
-            avaliados[(agente, inicio)] = dict(excesso=0, curtas=0, segundos=0, pausa_s=0, credito_s=0, horas=(fim-inicio).total_seconds()/3600)
+            avaliados[(agente, inicio)] = dict(excesso=0, curtas=0, segundos=0, pausa_s=0, horas=(fim-inicio).total_seconds()/3600)
 
     pausas_unicas_usadas = set()
     for agente, inicio, fim, _, tipo in pausas.itertuples(index=False, name=None):
@@ -418,11 +418,12 @@ def calcular_cumprimento_pausas(dados, periodo, plantoes, turnos):
         chave = (agente, inicio_plantao)
         if chave not in avaliados or not inicio_plantao <= login < fim_plantao:
             continue
+        # Pausa 10 só existe no diurno; registros com esse motivo no noturno não pontuam.
+        if turno == "Noturno" and tipo == "curta":
+            continue
         registro = avaliados[chave]
         segundos = (min(fim, periodo[1]) - inicio).total_seconds()
         registro["pausa_s"] += segundos
-        if turno == "Noturno" and tipo == "curta":
-            registro["credito_s"] = min(1200, registro["credito_s"] + min(600, segundos))
         refeicao = minutos_refeicao(agente, turno, inicio_plantao.date())
         if tipo == "refeicao" and not refeicao:
             continue
@@ -445,7 +446,7 @@ def calcular_cumprimento_pausas(dados, periodo, plantoes, turnos):
         duracao = max(0, NOTA_MAXIMA - r["excesso"] / (r["horas"] / 2))
         franquia = 80 if turnos.loc[agente] == "Noturno" else 20 + minutos_refeicao(agente, "Diurno", inicio.date())
         linhas.append((agente, r["excesso"], duracao, int(excepcional), r["horas"],
-                       r["pausa_s"] / 60, franquia + r["credito_s"] / 60))
+                       r["pausa_s"] / 60, franquia))
     base = pd.DataFrame(linhas, columns=["agente", "excesso", "duracao", "excepcional",
                                          "horas", "pausa_min", "franquia"])
     resultado = base.groupby("agente").agg(
@@ -602,12 +603,12 @@ def criar_metodologia(tolerancia_minutos) -> pd.DataFrame:
             (
                 "Horas improdutivas",
                 "Somam-se Pausa 10, refeição e pausa noturna nos plantões avaliados. Franquia acumulada de 50 min por plantão diurno, "
-                "nas jornadas especiais 20 min mais a refeição aplicável e 80 à noite mais a Pausa 10 usada (até 10 min por pausa e 20 por noite). "
+                "nas jornadas especiais 20 min mais a refeição aplicável e 80 min por plantão noturno. "
                 "Excesso sobre as horas previstas avaliadas até 0,5% vale 10. Desconto de 2 pontos por ponto percentual adicional.",
             ),
             (
                 "Cumprimento das pausas",
-                "Turno predominante e pelo menos metade da jornada registrada. Pausa 10 nos dois turnos, "
+                "Turno predominante e pelo menos metade da jornada registrada. Pausa 10 somente no diurno, "
                 "primeira refeição de 30 min (dia), 20 min (noite) ou 60 min (jornada especial até 07/10/2026, depois 30 min, mudança estimada). Sábado de 4h sem avaliação de refeição. Primeira pausa noturna de 60 min à noite. "
                 "Tolerância de 1 min por pausa permitida. Repetições de refeição ou pausa noturna e pausa noturna diurna contam integralmente. "
                 "Banheiro, Pausa 2 e operacional ficam fora.",
@@ -619,7 +620,7 @@ def criar_metodologia(tolerancia_minutos) -> pd.DataFrame:
             ),
             (
                 "Frequência das pausas",
-                "20% no diurno. Plantão excepcional com 3 ou mais Pausas 10 somando mais de 20 min, computando até 11 min por pausa. "
+                "20% no diurno. Plantão diurno excepcional com 3 ou mais Pausas 10 somando mais de 20 min, computando até 11 min por pausa. "
                 "Margem de 5% dos plantões avaliados arredondada para cima. Nota de 10 menos 50 vezes a fração de plantões acima da margem, com piso zero.",
             ),
             (

@@ -1,4 +1,5 @@
 *.acessos.sqlite3*
 __pycache__/
+.streamlit/secrets.toml
 *.key
 *.pem

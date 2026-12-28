@@ -23,6 +23,20 @@ Os comandos devem usar o mesmo `--banco` do servidor. O arquivo de acessos fica 
 
 `python painel.py --apresentacao --porta 8002` disponibiliza somente os destaques em http://127.0.0.1:8002. Projete essa janela na reunião. A apresentação não exige senha. Evite expor o servidor na rede.
 
+## Streamlit — visualização administrativa
+
+O `streamlit_app.py` mostra o ranking geral, o pódio por turno, a tabela recolhível com as notas totais e a metodologia. Nesta etapa ele é somente para visualização; não altera notas.
+
+Na pasta `Pontuacoes`, inicie localmente com:
+
+~~~bash
+streamlit run streamlit_app.py
+~~~
+
+As credenciais locais ficam em `.streamlit/secrets.toml`, ignorado pelo Git. Para publicar no Streamlit Community Cloud, selecione `Pontuacoes/streamlit_app.py`, configure em **Advanced settings → Secrets** o mesmo conteúdo TOML e mantenha o aplicativo privado. Convide somente os e-mails da empresa que devem visualizar o painel. O login `admin` do app é uma segunda barreira compartilhada; não substitui o controle de acesso da plataforma.
+
+O CSV e o banco SQLite incluem dados individuais e estão rastreados pelo Git. Publique somente a partir do repositório privado e não torne o app público. O Community Cloud permite apenas um app privado por workspace.
+
 ## Arquivos internos
 
 O CSV, o banco de notas e a planilha contêm dados individuais e já estão rastreados pelo Git. Não envie alterações desses arquivos para repositórios compartilhados. Para operação, mantenha cópias restritas fora da pasta do projeto e use os mesmos argumentos `--csv` e `--banco` em todos os servidores. O Excel gerado contém apenas as notas automáticas.

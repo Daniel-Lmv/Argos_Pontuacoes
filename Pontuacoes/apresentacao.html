@@ -13,15 +13,29 @@ h1,h2{line-height:1.1;letter-spacing:-.04em;margin:44px 0 12px}
 h1{font-size:clamp(2.3rem,6vw,4.6rem)}h2{font-size:2.3rem}h3{margin-top:32px}
 p{color:#bad1c9;max-width:82ch;margin-top:8px}
 section{padding:12px 0 40px;border-bottom:1px solid #396158}
-.grade,.podio{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr))}
+.podio{display:grid;gap:14px;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end;max-width:900px}
 article{display:grid;gap:10px;align-content:start;background:#112d26;border:1px solid #285044;border-radius:16px;padding:22px;overflow-wrap:anywhere}
 small,b{color:#95efd0}strong{font-size:1.12rem}
 .podio article{background:linear-gradient(120deg,#443a21,#222c20);border-color:#846f40}
 .podio small,.podio b{color:#ffdb90}.podio b{font-size:1.6rem}
-details{padding:14px 0;border-top:1px solid #315247}
+ .podio .lugar-1{grid-column:2;grid-row:1;min-height:210px;border-color:#e1ba54;background:linear-gradient(145deg,#66531f,#293222)}
+ .podio .lugar-2{grid-column:1;grid-row:1;min-height:165px;border-color:#aebbc2;background:linear-gradient(145deg,#3c4c50,#20302c)}
+ .podio .lugar-3{grid-column:3;grid-row:1;min-height:135px;border-color:#b47b52;background:linear-gradient(145deg,#563d2e,#252c25)}
+details{padding:14px 0;border-top:1px solid #315247}.totais{margin-top:36px}
+summary{font-weight:700;padding:8px 0}
+.tabs{display:flex;gap:10px;margin:25px 0}.tabs button{border:1px solid #396158;border-radius:999px;padding:11px 22px;background:#112d26;color:#effaf4;font:inherit;cursor:pointer}.tabs button[aria-pressed="true"]{background:#95efd0;color:#091b17;border-color:#95efd0;font-weight:700}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:760px;margin-top:14px}th,td{text-align:left;padding:11px 13px;border-bottom:1px solid #315247;white-space:nowrap}th{color:#95efd0}td:nth-child(n+3){font-variant-numeric:tabular-nums}
+@media(max-width:650px){.podio{grid-template-columns:1fr;align-items:stretch}.podio .lugar-1,.podio .lugar-2,.podio .lugar-3{grid-column:1;grid-row:auto;min-height:0}body{padding:24px 5vw 60px}}
 </style>
-<header><strong>ARGOS</strong><nav><a href="#Diurno">Diurno</a><a href="#Noturno">Noturno</a><a href="#regras">Critérios</a></nav></header>
+<header><strong>ARGOS</strong><nav><a href="#regras">Critérios</a></nav></header>
 <main><h1>Destaques do atendimento</h1><p>Premiação · {{periodo}} · Resultado provisório</p>
 {{conteudo}}
 </main>
+<script>
+document.querySelectorAll('[data-turno]').forEach(button=>button.addEventListener('click',()=>{
+  const turno=button.dataset.turno;
+  document.querySelectorAll('[data-turno]').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));
+  document.querySelectorAll('[data-turno-painel]').forEach(section=>section.hidden=section.dataset.turnoPainel!==turno);
+}));
+</script>
 </html>

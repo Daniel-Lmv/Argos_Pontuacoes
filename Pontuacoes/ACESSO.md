@@ -33,7 +33,7 @@ Na pasta `Pontuacoes`, inicie localmente com:
 streamlit run streamlit_app.py
 ~~~
 
-As credenciais locais ficam em `.streamlit/secrets.toml`, ignorado pelo Git. Para publicar no Streamlit Community Cloud, selecione `Pontuacoes/streamlit_app.py`, configure em **Advanced settings → Secrets** o mesmo conteúdo TOML e mantenha o aplicativo privado. Convide somente os e-mails da empresa que devem visualizar o painel. O login `admin` do app é uma segunda barreira compartilhada; não substitui o controle de acesso da plataforma.
+Para teste local, crie `.streamlit/secrets.toml`, ignorado pelo Git. Na nuvem, configure as credenciais em **Advanced settings → Secrets** do Streamlit Community Cloud. Selecione `Pontuacoes/streamlit_app.py` e mantenha o aplicativo privado. Convide somente os e-mails da empresa que devem visualizar o painel. O login do app é uma segunda barreira compartilhada; não substitui o controle de acesso da plataforma.
 
 O CSV e o banco SQLite incluem dados individuais e estão rastreados pelo Git. Publique somente a partir do repositório privado e não torne o app público. O Community Cloud permite apenas um app privado por workspace.
 

@@ -43,6 +43,8 @@ PESOS_CRITERIOS_PADRAO = {
 PESOS_SUBCRITERIOS_PADRAO = {
     "qualidade_atendimento": 50,
     "qualidade_resolucao": 50,
+    "taxa_atendidas": 50,
+    "taxa_perdidas": 50,
     "pontualidade_frequencia": 60,
     "pontualidade_gravidade": 40,
     "pausas_duracao": 80,
@@ -77,8 +79,11 @@ CAMPOS_PONTUALIDADE = {
     "nota_gravidade_atrasos": "Gravidade (40%)",
 }
 CAMPOS_DISPONIBILIDADE = {
+    "tempo_medio_ligacao": "Tempo médio de atendimento (s)",
     "ligacoes_concluidas": "Concluídas",
     "tentativas_nao_atendidas": "Não atendidas",
+    "nota_taxa_atendidas": "Nota de chamadas atendidas",
+    "nota_taxa_perdidas": "Nota de chamadas perdidas",
     "taxa_atendimento_percentual": "Taxa de atendimento (%)",
     "nota_taxa_atendimento": "Nota de taxa de atendimento",
     "horas_previstas_avaliadas": "Horas previstas avaliadas",
@@ -115,6 +120,36 @@ def nota_ponderada(componentes, pesos, permitir_ausentes=False):
     if not validos:
         return None
     return float(round(sum(valor * peso for valor, peso in validos) / sum(peso for _, peso in validos), 2))
+
+
+def calcular_notas_taxa_atendimento(linhas, pesos):
+    dados = pd.DataFrame(linhas)
+    saida = {}
+    for turno, grupo in dados.groupby("turno_premiacao", dropna=True):
+        atendidas = pd.to_numeric(grupo["ligacoes_concluidas"], errors="coerce")
+        perdidas = pd.to_numeric(grupo["tentativas_nao_atendidas"], errors="coerce")
+        def normalizar(valores, maior_melhor):
+            validos = valores.dropna()
+            if validos.empty:
+                return pd.Series(None, index=valores.index, dtype="object")
+            minimo, maximo = validos.min(), validos.max()
+            if maximo == minimo:
+                return pd.Series(10.0, index=valores.index)
+            score = (valores - minimo) / (maximo - minimo) if maior_melhor else (maximo - valores) / (maximo - minimo)
+            return (score * 10).round(2)
+        nota_atendidas = normalizar(atendidas, True)
+        nota_perdidas = normalizar(perdidas, False)
+        for indice in grupo.index:
+            valores = (nota_atendidas.get(indice), nota_perdidas.get(indice))
+            componentes = {
+                chave: None if pd.isna(valor) else float(valor)
+                for chave, valor in zip(("taxa_atendidas", "taxa_perdidas"), valores)
+            }
+            saida[dados.loc[indice, "agente"]] = {
+                **componentes,
+                "nota": nota_ponderada(componentes, pesos),
+            }
+    return saida
 
 
 def calcular_rankings(colaboradores, pesos=None):
@@ -345,10 +380,15 @@ class Painel:
             liberacao = conexao.execute(
                 "SELECT finalizada FROM liberacao_avaliacao WHERE periodo=?", (self.escopo,)
             ).fetchone()
+        notas_taxa = calcular_notas_taxa_atendimento(self.automaticas, pesos)
         faltas = ler_faltas(self.banco, self.intervalo)
         colaboradores = []
         for linha in self.automaticas:
             agente = linha["agente"]
+            componentes_taxa = notas_taxa.get(agente, {"taxa_atendidas": None, "taxa_perdidas": None, "nota": None})
+            linha = {**linha, "nota_taxa_atendimento": componentes_taxa["nota"]}
+            linha["nota_taxa_atendidas"] = componentes_taxa["taxa_atendidas"]
+            linha["nota_taxa_perdidas"] = componentes_taxa["taxa_perdidas"]
             linha = {**linha, "pontos_assiduidade": calcular_assiduidade(faltas.get(agente))}
             componentes_qualidade = {
                 "qualidade_atendimento": subnotas.get((agente, "qualidade_atendimento")),

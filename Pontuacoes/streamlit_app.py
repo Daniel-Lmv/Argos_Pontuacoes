@@ -46,9 +46,10 @@ def aplicar_estilo():
     input {{ background: #112d26 !important; color: #effaf4 !important; }}
     button[kind="primary"] {{ background: #95efd0 !important; color: #091b17 !important; border-color: #95efd0 !important; }}
     [data-testid="stForm"] {{ border: 1px solid #285044; border-radius: 16px; background: #112d26; padding: 22px; }}
-    section.criterio {{ margin-top: 48px; padding: 28px 0 38px; border-top: 1px solid #396158; }}
+    section.criterio {{ margin-top: 58px; padding: 0 0 20px; border: 0; }}
     section.criterio h2, h2.criterion-heading {{ margin: 0 0 14px; font-size: 1.8rem; }}
-    h2.criterion-heading {{ margin-top: 48px; padding-top: 28px; border-top: 1px solid #396158; }}
+    h2.criterion-heading {{ margin-top: 54px; padding: 0; border: 0; }}
+    .totais {{ border-top: 0; }}
     section.criterio p {{ margin-bottom: 18px; }}
     table.criterion-table {{ min-width: 0; max-width: 760px; }}
     .formula {{ padding: 18px 22px; margin: 20px 0; background: #112d26; border: 1px solid #285044; border-radius: 14px; }}
@@ -133,6 +134,7 @@ def montar_tabela_criterio(ranking):
     if not ranking:
         return "<p>As notas deste critério ainda não estão disponíveis.</p>"
     partes = [
+        '<details class="totais"><summary>Ver notas do critério</summary>'
         '<div class="scroll"><table class="criterion-table">'
         "<thead><tr><th>Posição</th><th>Colaborador</th><th>Nota</th></tr></thead><tbody>"
     ]
@@ -141,7 +143,7 @@ def montar_tabela_criterio(ranking):
             f'<tr><td>{item["posicao"]}º</td><td>{escape(item["agente"])}</td>'
             f'<td>{formatar_nota(item["nota"])}</td></tr>'
         )
-    partes.append("</tbody></table></div>")
+    partes.append("</tbody></table></div></details>")
     return "".join(partes)
 
 
@@ -270,32 +272,34 @@ def exibir_cadastro(painel, estado):
     st.markdown('<h2 class="criterion-heading">Pesos dos critérios</h2>', unsafe_allow_html=True)
     st.caption("Padrão inicial: prioridade 1 = peso 3, prioridade 2 = peso 2 e prioridade 3 = peso 1. Você pode ajustar os valores aqui.")
     pesos = {**estado["pesos_criterios"], **estado["pesos_subcriterios"]}
-    novas = dict(pesos)
-    colunas = st.columns(3)
-    for indice, (chave, nome) in enumerate(CATEGORIAS.items()):
-        with colunas[indice % 3]:
-            novas[chave] = st.number_input(
-                nome, min_value=0.0, max_value=10.0, step=0.25, value=float(pesos[chave]),
-                key=f"peso_{chave}", help="Peso usado no resultado geral; zero remove o critério da média.",
-            )
-    st.markdown('<h2 class="criterion-heading">Pesos dos subcritérios</h2>', unsafe_allow_html=True)
-    st.caption("Os subpesos são normalizados pela soma. Para qualidade, o padrão é 50% para cada subtópico.")
-    grupos = {
-        "Qualidade e procedimentos": (("qualidade_atendimento", "Atendimento"), ("qualidade_resolucao", "Resolução")),
-        "Horas improdutivas": (("horas_atendimento", "Atendimento"), ("horas_improdutivas", "Horas improdutivas")),
-        "Pontualidade": (("pontualidade_frequencia", "Frequência"), ("pontualidade_gravidade", "Gravidade")),
-        "Cumprimento das pausas": (("pausas_duracao", "Duração"), ("pausas_frequencia", "Frequência (diurno)")),
-    }
-    for grupo, itens in grupos.items():
-        st.markdown(f"**{grupo}**")
-        colunas = st.columns(len(itens))
-        for coluna, (chave, rotulo) in zip(colunas, itens):
-            with coluna:
+    with st.form("form_pesos"):
+        novas = dict(pesos)
+        colunas = st.columns(3)
+        for indice, (chave, nome) in enumerate(CATEGORIAS.items()):
+            with colunas[indice % 3]:
                 novas[chave] = st.number_input(
-                    rotulo, min_value=0.0, max_value=100.0, step=5.0,
-                    value=float(pesos[chave]), key=f"peso_{chave}",
+                    nome, min_value=0.0, max_value=10.0, step=0.25, value=float(pesos[chave]),
+                    key=f"peso_{chave}", help="Peso usado no resultado geral; zero remove o critério da média.",
                 )
-    if novas != pesos:
+        st.markdown('<h2 class="criterion-heading">Pesos dos subcritérios</h2>', unsafe_allow_html=True)
+        st.caption("Os subpesos são normalizados pela soma. Para qualidade, o padrão é 50% para cada subtópico.")
+        grupos = {
+            "Qualidade e procedimentos": (("qualidade_atendimento", "Atendimento"), ("qualidade_resolucao", "Resolução")),
+            "Horas improdutivas": (("horas_atendimento", "Atendimento"), ("horas_improdutivas", "Horas improdutivas")),
+            "Pontualidade": (("pontualidade_frequencia", "Frequência"), ("pontualidade_gravidade", "Gravidade")),
+            "Cumprimento das pausas": (("pausas_duracao", "Duração"), ("pausas_frequencia", "Frequência (diurno)")),
+        }
+        for grupo, itens in grupos.items():
+            st.markdown(f"**{grupo}**")
+            colunas = st.columns(len(itens))
+            for coluna, (chave, rotulo) in zip(colunas, itens):
+                with coluna:
+                    novas[chave] = st.number_input(
+                        rotulo, min_value=0.0, max_value=100.0, step=5.0,
+                        value=float(pesos[chave]), key=f"peso_{chave}",
+                    )
+        aplicar_pesos = st.form_submit_button("Atualizar pesos", type="primary")
+    if aplicar_pesos and novas != pesos:
         painel.salvar_pesos(novas)
         st.rerun()
 
@@ -345,7 +349,7 @@ def exibir_painel():
     criterios = ", ".join(CATEGORIAS[chave] for chave in grupo["criterios"])
     partes = [
         f'<section><p>Média de {escape(criterios or "critérios pendentes")}.</p>',
-        "<h2>Pódio geral</h2>",
+        "<h2>Resultados gerais</h2><h3>Pódio geral</h3>",
     ]
     destaques = {1: [], 2: [], 3: []}
     for item in grupo["geral"]:

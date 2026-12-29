@@ -12,7 +12,7 @@ import pandas as pd
 from openpyxl.styles import Alignment
 
 PASTA = Path(__file__).resolve().parent
-CSV_PADRAO = PASTA / "data" / "agentes_2026_jul_nov.csv"
+CSV_PADRAO = PASTA / "data" / "agentes_2026_jul_dez_ate_28.csv"
 EXCEL_PADRAO = PASTA / "ranking_pontuacoes.xlsx"
 FUSO = "America/Sao_Paulo"
 JORNADAS_DIURNAS = {"PRISCYLLA AZEVEDO": (7, 16), "CLOVIS SILVA": (8, 17)}

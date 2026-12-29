@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  // Inclui dezembro até o instante da execução, limitado ao fim de 2026.
+  // A avaliação termina ao fim do plantão noturno iniciado em 28/12.
   const INCLUIR_DEZEMBRO = true;
 
   if (location.origin !== "https://callmetrics.pabxflex.cloud") {
@@ -18,9 +18,9 @@
 
   const inicio = Date.parse("2026-07-01T00:00:00-03:00");
   const dezembro = Date.parse("2026-12-01T00:00:00-03:00");
-  const fimDe2026 = Date.parse("2027-01-01T00:00:00-03:00") - 1;
+  const fimAvaliacao = Date.parse("2026-12-29T07:00:00-03:00") - 1;
   const agora = Date.now();
-  const fim = INCLUIR_DEZEMBRO ? Math.min(agora, fimDe2026) : dezembro - 1;
+  const fim = INCLUIR_DEZEMBRO ? fimAvaliacao : dezembro - 1;
 
   function consulta(refId, rawSql, opcoes = {}) {
     return {
@@ -115,6 +115,9 @@
   async function coletar() {
     if (INCLUIR_DEZEMBRO && agora < dezembro) {
       throw new Error("Dezembro de 2026 ainda não começou.");
+    }
+    if (INCLUIR_DEZEMBRO && agora < fimAvaliacao) {
+      throw new Error("Execute a coleta depois das 07:00 de 29/12/2026, quando o plantão noturno terminar.");
     }
     console.info("[Coleta] Iniciando consulta da lista de agentes…");
 
@@ -246,9 +249,17 @@
         });
       }
       for (const sessao of dados.sessoes) {
+        const loginMs = Date.parse(sessao.start_time);
+        const logoutOriginalMs = sessao.end_time == null ? fim : Date.parse(sessao.end_time);
+        if (!Number.isFinite(loginMs) || !Number.isFinite(logoutOriginalMs)) {
+          throw new Error(`Horário de sessão inválido para o agente ${indice + 1}.`);
+        }
+        const logoutMs = Math.min(logoutOriginalMs, fim);
+        if (loginMs >= fim || logoutMs <= loginMs) continue;
         adicionar({
-          tipo_registro: "sessao", login: dataCsv(sessao.start_time),
-          logout: dataCsv(sessao.end_time), duracao_sessao_segundos: sessao.duration_seconds,
+          tipo_registro: "sessao", login: new Date(loginMs).toISOString(),
+          logout: new Date(logoutMs).toISOString(),
+          duracao_sessao_segundos: (logoutMs - loginMs) / 1000,
         });
       }
     }

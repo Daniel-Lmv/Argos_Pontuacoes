@@ -23,9 +23,9 @@ Os comandos devem usar o mesmo `--banco` do servidor. O arquivo de acessos fica 
 
 `python painel.py --apresentacao --porta 8002` disponibiliza somente os destaques em http://127.0.0.1:8002. Projete essa janela na reunião. A apresentação não exige senha. Evite expor o servidor na rede.
 
-## Streamlit — visualização administrativa
+## Streamlit — administração e área individual
 
-O `streamlit_app.py` mostra o ranking geral, o pódio por turno, a tabela recolhível com as notas totais e a metodologia. Nesta etapa ele é somente para visualização; não altera notas.
+O `streamlit_app.py` oferece acesso administrativo e acesso individual. A administração pode cadastrar as notas de qualidade, ajustar pesos e liberar a avaliação final. Cada operador vê o pódio, os três primeiros e sua própria linha nos resultados; não vê a tabela completa dos colegas. Depois que a administração finaliza a avaliação, também passa a ver a página de fórmulas com os próprios valores. A página Sobre explica a coleta e o uso dos dados.
 
 Na pasta `Pontuacoes`, inicie localmente com:
 
@@ -33,7 +33,34 @@ Na pasta `Pontuacoes`, inicie localmente com:
 streamlit run streamlit_app.py
 ~~~
 
-Para teste local, crie `.streamlit/secrets.toml`, ignorado pelo Git. Na nuvem, configure as credenciais em **Advanced settings → Secrets** do Streamlit Community Cloud. Selecione `Pontuacoes/streamlit_app.py` e mantenha o aplicativo privado. Convide somente os e-mails da empresa que devem visualizar o painel. O login do app é uma segunda barreira compartilhada; não substitui o controle de acesso da plataforma.
+Configure as credenciais em `.streamlit/secrets.toml` para uso local ou em **Advanced settings → Secrets** do Streamlit Community Cloud. O bloco `[admin]` mantém o login administrativo existente. No bloco `[operadores]`, cadastre cada ID como chave e a senha correspondente como texto entre aspas; as aspas preservam senhas iniciadas com zero. Exemplo de formato:
+
+~~~toml
+[admin]
+username = "Argos"
+password = "SENHA_ADMIN"
+
+[operadores]
+"1005" = "SENHA_DO_OPERADOR_1005"
+"1007" = "SENHA_DO_OPERADOR_1007"
+"1009" = "SENHA_DO_OPERADOR_1009"
+"1011" = "SENHA_DO_OPERADOR_1011"
+"1012" = "SENHA_DO_OPERADOR_1012"
+"1013" = "SENHA_DO_OPERADOR_1013"
+"1015" = "SENHA_DO_OPERADOR_1015"
+"1025" = "SENHA_DO_OPERADOR_1025"
+"1027" = "SENHA_DO_OPERADOR_1027"
+"1029" = "SENHA_DO_OPERADOR_1029"
+"1031" = "SENHA_DO_OPERADOR_1031"
+"1032" = "SENHA_DO_OPERADOR_1032"
+"1034" = "SENHA_DO_OPERADOR_1034"
+"1035" = "SENHA_DO_OPERADOR_1035"
+"1036" = "SENHA_DO_OPERADOR_1036"
+"1037" = "SENHA_DO_OPERADOR_1037"
+"1038" = "SENHA_DO_OPERADOR_1038"
+~~~
+
+Troque os valores de exemplo pelas senhas fornecidas e não deixe nenhum marcador `SENHA_DO_OPERADOR_...`. As senhas dos operadores não ficam gravadas no código do repositório. Selecione `Pontuacoes/streamlit_app.py` no Streamlit Cloud e mantenha o aplicativo privado, convidando somente as pessoas da empresa autorizadas.
 
 O CSV e o banco SQLite incluem dados individuais e estão rastreados pelo Git. Publique somente a partir do repositório privado e não torne o app público. O Community Cloud permite apenas um app privado por workspace.
 

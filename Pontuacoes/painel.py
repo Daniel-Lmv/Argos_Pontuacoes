@@ -204,11 +204,20 @@ class Painel:
                     periodo TEXT PRIMARY KEY, notas_qualidade_inseridas INTEGER NOT NULL DEFAULT 0
                 )
             """)
+            conexao.execute("""
+                CREATE TABLE IF NOT EXISTS liberacao_avaliacao (
+                    periodo TEXT PRIMARY KEY, finalizada INTEGER NOT NULL DEFAULT 0 CHECK(finalizada IN (0, 1))
+                )
+            """)
             for chave, peso in PESOS_PADRAO.items():
                 conexao.execute(
                     "INSERT OR IGNORE INTO pesos_painel VALUES (?, ?, ?)",
                     (self.escopo, chave, peso),
                 )
+            conexao.execute(
+                "INSERT OR IGNORE INTO liberacao_avaliacao(periodo, finalizada) VALUES (?, 0)",
+                (self.escopo,),
+            )
             inicializadas = conexao.execute(
                 "SELECT notas_qualidade_inseridas FROM inicializacao_painel WHERE periodo=?",
                 (self.escopo,),
@@ -304,6 +313,15 @@ class Painel:
                 ON CONFLICT(periodo, chave) DO UPDATE SET peso=excluded.peso
             """, [(self.escopo, chave, peso) for chave, peso in pesos.items()])
 
+    def definir_avaliacao_finalizada(self, finalizada):
+        if type(finalizada) is not bool:
+            raise ValueError("O status da avaliação deve ser verdadeiro ou falso.")
+        with closing(self.conectar()) as conexao, conexao:
+            conexao.execute("""
+                INSERT INTO liberacao_avaliacao(periodo, finalizada) VALUES (?, ?)
+                ON CONFLICT(periodo) DO UPDATE SET finalizada=excluded.finalizada
+            """, (self.escopo, int(finalizada)))
+
     def estado(self):
         with closing(self.conectar()) as conexao:
             manuais = {
@@ -321,6 +339,9 @@ class Painel:
             pesos.update(dict(conexao.execute(
                 "SELECT chave, peso FROM pesos_painel WHERE periodo=?", (self.escopo,)
             )))
+            liberacao = conexao.execute(
+                "SELECT finalizada FROM liberacao_avaliacao WHERE periodo=?", (self.escopo,)
+            ).fetchone()
         faltas = ler_faltas(self.banco, self.intervalo)
         colaboradores = []
         for linha in self.automaticas:
@@ -377,6 +398,7 @@ class Painel:
             ), "periodo": self.periodo,
             "pesos_criterios": {chave: pesos[chave] for chave in CATEGORIAS},
             "pesos_subcriterios": {chave: pesos[chave] for chave in PESOS_SUBCRITERIOS_PADRAO},
+            "avaliacao_finalizada": bool(liberacao and liberacao[0]),
             "metodologia": self.metodologia, "arquivo": self.csv.name,
             "total_csv": len(self.bruto),
             "tipos_csv": sorted(self.bruto["tipo_registro"].unique().tolist()),

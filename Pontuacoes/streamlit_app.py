@@ -9,7 +9,28 @@ import pandas as pd
 import streamlit as st
 
 from gerar_pontuacoes import BANCO_PADRAO, CSV_PADRAO, TOLERANCIA_LOGIN_MINUTOS
-from painel import CATEGORIAS, PESOS_CRITERIOS_PADRAO, PESOS_SUBCRITERIOS_PADRAO, Painel
+from painel import CATEGORIAS, Painel
+
+
+OPERADORES_LOGIN = {
+    "1005": "AUGUSTO CESAR",
+    "1007": "HENRIQUE ALVES",
+    "1009": "MARCELO VICTOR",
+    "1011": "NATHALIA NEVES",
+    "1012": "PRISCYLLA AZEVEDO",
+    "1013": "RENAN CAMARA",
+    "1015": "SAYONARA PACHECO",
+    "1025": "JETRO TEIXEIRA",
+    "1027": "FRANSCISCO LOURENCO",
+    "1029": "PAULA VARELA",
+    "1031": "ADENILSON SILVA",
+    "1032": "JANE LILLIAN",
+    "1034": "ABNER FELIPE",
+    "1035": "JANAINA SILVA",
+    "1036": "MAYNARA SANTOS",
+    "1037": "CLOVIS SILVA",
+    "1038": "ALECIA PONTES",
+}
 
 
 st.set_page_config(page_title="Argos · Destaques do atendimento", page_icon="🏆", layout="wide")
@@ -68,23 +89,38 @@ def credenciais_configuradas():
         return None
 
 
+def senhas_operadores_configuradas():
+    try:
+        return st.secrets["operadores"]
+    except Exception:
+        return {}
+
+
 def autenticar():
-    esperadas = credenciais_configuradas()
+    admin = credenciais_configuradas()
+    senhas_operadores = senhas_operadores_configuradas()
     st.markdown('<header><strong>ARGOS</strong></header>', unsafe_allow_html=True)
-    st.markdown("<h1>Destaques do atendimento</h1><p>Acesso administrativo · visualização do painel completo</p>", unsafe_allow_html=True)
-    if esperadas is None:
-        st.error("Configure [admin] username e password nos Secrets do Streamlit para habilitar o acesso.")
+    st.markdown("<h1>Acesso Argos</h1><p>Entre com seu usuário e senha.</p>", unsafe_allow_html=True)
+    if admin is None and not senhas_operadores:
+        st.error("Configure as credenciais administrativas e dos operadores nos Secrets do Streamlit.")
         st.stop()
 
-    with st.form("login"):
+    with st.form("login", clear_on_submit=False):
         usuario = st.text_input("Usuário")
         senha = st.text_input("Senha", type="password")
         entrar = st.form_submit_button("Entrar", type="primary", width="stretch")
     if entrar:
-        usuario_ok = hmac.compare_digest(usuario.encode(), esperadas[0].encode())
-        senha_ok = hmac.compare_digest(senha.encode(), esperadas[1].encode())
-        if usuario_ok and senha_ok:
+        usuario = usuario.strip()
+        if admin is not None and hmac.compare_digest(usuario.encode(), admin[0].encode()) and hmac.compare_digest(senha.encode(), admin[1].encode()):
+            st.session_state["perfil_argos"] = "admin"
             st.session_state["admin_autenticado"] = True
+            st.rerun()
+        operador = OPERADORES_LOGIN.get(usuario)
+        senha_esperada = senhas_operadores.get(usuario) if operador else None
+        if operador and senha_esperada is not None and hmac.compare_digest(senha.encode(), str(senha_esperada).encode()):
+            st.session_state["perfil_argos"] = "operador"
+            st.session_state["agente_argos"] = operador
+            st.session_state.pop("admin_autenticado", None)
             st.rerun()
         st.error("Usuário ou senha inválidos.")
     st.stop()
@@ -148,88 +184,223 @@ def montar_tabela_criterio(ranking):
 
 
 FORMULAS = {
-    "Qualidade e procedimentos": r"\text{Nota manual de 0 a 10, quando avaliada}",
-    "Agilidade": r"A_g = \max\left(0,\;10 - 2\max(0, T-m)\right)",
-    "Horas improdutivas": (
-        r"R=100\frac{C}{C+N},\quad N_a=\operatorname{clip}_{[0,10]}"
-        r"\left(10-0.5\max(0,98-R)\right)\\"
-        r"E=\max(0,B-F),\quad I=100\frac{E}{60H},\quad"
-        r"N_h=\operatorname{clip}_{[0,10]}\left(10-2\max(0,I-0.5)\right)\\"
-        r"H_i=0.7N_a+0.3N_h"
-    ),
-    "Cumprimento das pausas": (
-        r"D_i=\max\left(0,10-\frac{E_i}{H_i/2}\right),\quad"
-        r"M=\lceil0.05n\rceil,\quad F_p=\max\left(0,10-50\frac{x}{n}\right)\\"
-        r"P_{diurno}=0.8\,\overline{D}+0.2F_p,\quad"
-        r"P_{noturno}=\overline{D}"
-    ),
-    "Pontualidade": (
-        r"M=\lceil0.05n\rceil,\quad a_e=\max(0,a-M),\quad"
-        r"F=10\left(1-\frac{a_e}{n}\right)\\"
-        r"P=0.6F+0.4\,\overline{G}"
-    ),
-    "Assiduidade": r"A=\max(0,10-2f)",
+    "Agilidade": [r"A_g=\max\left(0,\;10-2\max(0,T-m)\right)"],
+    "Horas improdutivas": [
+        r"R=100\times\frac{C}{C+N}",
+        r"N_a=\max\left(0,\min\left(10,10-0.5\max(0,98-R)\right)\right)",
+        r"E=\max(0,P-F)",
+        r"I=100\times\frac{E}{60H}",
+        r"N_h=\max\left(0,\min\left(10,10-2\max(0,I-0.5)\right)\right)",
+        r"N_{final}=\frac{w_aN_a+w_hN_h}{w_a+w_h}",
+    ],
+    "Cumprimento das pausas": [
+        r"D_i=\max\left(0,10-\frac{E_i}{H_i/2}\right)",
+        r"M=\left\lceil0.05n\right\rceil,\qquad F_p=\max\left(0,10-50\frac{x}{n}\right)",
+        r"P_{diurno}=\frac{w_d\overline{D}+w_fF_p}{w_d+w_f}",
+        r"P_{noturno}=\overline{D}",
+    ],
+    "Pontualidade": [
+        r"M=\left\lceil0.05n\right\rceil,\qquad a_e=\max(0,a-M)",
+        r"F=10\left(1-\frac{a_e}{n}\right)",
+        r"P=\frac{w_fF+w_g\overline{G}}{w_f+w_g}",
+    ],
+    "Assiduidade": [r"A=\max(0,10-2f)"],
 }
 
 
-def exibir_criterios(painel, estado):
+def numero_formula(valor):
+    if valor is None or pd.isna(valor):
+        return r"\text{pendente}"
+    return f"{float(valor):.2f}"
+
+
+def formulas_pessoais(painel, estado, pessoa):
+    agente = pessoa["agente"]
+    turno = pessoa["turno"]
+    linha = next((item for item in painel.automaticas if item["agente"] == agente), {})
+    pesos = {**estado["pesos_criterios"], **estado["pesos_subcriterios"]}
+    finais = {}
+    for chave, titulo in CATEGORIAS.items():
+        nota = pessoa["notas"].get(chave)
+        if chave in pessoa["manuais"]:
+            finais[titulo] = [rf"\text{{Nota manual}}={numero_formula(nota)}"]
+        elif nota is None:
+            finais[titulo] = [r"\text{Nota pendente}"]
+
+    qualidade = pessoa["subnotas_qualidade"]
+    wa, wr = pesos["qualidade_atendimento"], pesos["qualidade_resolucao"]
+    a, r = qualidade["qualidade_atendimento"], qualidade["qualidade_resolucao"]
+    if "Qualidade e procedimentos" not in finais:
+        if (wa > 0 and a is None) or (wr > 0 and r is None) or wa + wr == 0:
+            finais["Qualidade e procedimentos"] = [r"Q=\text{pendente}"]
+        else:
+            termos = []
+            if wa > 0:
+                termos.append(f"{wa:g}\\times{numero_formula(a)}")
+            if wr > 0:
+                termos.append(f"{wr:g}\\times{numero_formula(r)}")
+            finais["Qualidade e procedimentos"] = [
+                rf"Q=\frac{{{' + '.join(termos)}}}{{{wa + wr:g}}}={numero_formula(pessoa['notas']['pontos_qualidade_e_procedimentos'])}"
+            ]
+
+    espera = linha.get("tempo_medio_espera")
+    meta = 6 if turno == "Diurno" else 5
+    if "Agilidade" not in finais:
+        score = pessoa["notas"].get("pontos_agilidade")
+        finais["Agilidade"] = [r"A_g=\text{pendente}" if espera is None or score is None else
+                               rf"A_g=\max(0,10-2\max(0,{numero_formula(espera)}-{meta}))={numero_formula(score)}"]
+
+    disp = pessoa["disponibilidade"]
+    wa, wh = pesos["horas_atendimento"], pesos["horas_improdutivas"]
+    c, n = linha.get("ligacoes_concluidas"), linha.get("tentativas_nao_atendidas")
+    taxa = disp["taxa_atendimento_percentual"]
+    nota_atendimento = disp["nota_taxa_atendimento"]
+    excesso_minutos = disp["minutos_pausas_avaliadas"]
+    franquia = disp["franquia_acumulada_minutos"]
+    horas = disp["horas_previstas_avaliadas"]
+    percentual = disp["percentual_improdutivo"]
+    nota_horas = disp["nota_horas_improdutivas"]
+    if "Horas improdutivas" not in finais:
+        if pessoa["notas"].get("pontos_horas_improdutivas") is None:
+            finais["Horas improdutivas"] = [r"N_{final}=\text{pendente}"]
+        else:
+            finais["Horas improdutivas"] = [
+                rf"R=100\times\frac{{{numero_formula(c)}}}{{{numero_formula(c)}+{numero_formula(n)}}}={numero_formula(taxa)}\%",
+                rf"N_a=\max\left(0,\min(10,10-0.5\max(0,98-{numero_formula(taxa)}))\right)={numero_formula(nota_atendimento)}",
+                rf"E=\max(0,{numero_formula(excesso_minutos)}-{numero_formula(franquia)})={numero_formula(max(0, (excesso_minutos or 0)-(franquia or 0)))}\text{{ min}}",
+                rf"I=100\times\frac{{E}}{{60\times{numero_formula(horas)}}}={numero_formula(percentual)}\%",
+                rf"N_h=\max\left(0,\min(10,10-2\max(0,{numero_formula(percentual)}-0.5))\right)={numero_formula(nota_horas)}",
+                rf"N_{{final}}=\frac{{{wa:g}\times{numero_formula(nota_atendimento)}+{wh:g}\times{numero_formula(nota_horas)}}}{{{wa + wh:g}}}={numero_formula(pessoa['notas']['pontos_horas_improdutivas'])}",
+            ]
+
+    pont = pessoa["pontualidade"]
+    wf, wg = pesos["pontualidade_frequencia"], pesos["pontualidade_gravidade"]
+    if "Pontualidade" not in finais:
+        score = pessoa["notas"].get("pontos_pontualidade")
+        n_plant = pont["plantoes_avaliados_pontualidade"]
+        if score is None or not n_plant:
+            finais["Pontualidade"] = [r"P=\text{pendente}"]
+        else:
+            finais["Pontualidade"] = [
+                rf"a_e=\max(0,{numero_formula(pont['atrasos_registrados'])}-{numero_formula(pont['margem_atrasos'])})={numero_formula(pont['atrasos_excedentes'])}",
+                rf"F=10\left(1-\frac{{{numero_formula(pont['atrasos_excedentes'])}}}{{{numero_formula(n_plant)}}}\right)={numero_formula(pont['nota_frequencia_pontualidade'])}",
+                rf"P=\frac{{{wf:g}\times{numero_formula(pont['nota_frequencia_pontualidade'])}+{wg:g}\times{numero_formula(pont['nota_gravidade_atrasos'])}}}{{{wf + wg:g}}}={numero_formula(score)}",
+            ]
+
+    pausas = pessoa["pausas"]
+    wd, wf = pesos["pausas_duracao"], pesos["pausas_frequencia"]
+    if "Cumprimento das pausas" not in finais:
+        score = pessoa["notas"].get("pontos_cumprimento_pausas")
+        if score is None:
+            finais["Cumprimento das pausas"] = [r"P=\text{pendente}"]
+        elif turno == "Noturno":
+            finais["Cumprimento das pausas"] = [
+                rf"P_{{noturno}}=\overline{{D}}={numero_formula(pausas['nota_duracao_pausas'])}"
+            ]
+        else:
+            n_plant = pessoa["plantoes_pausas"] or 0
+            extras = max(0, (pausas["dias_excepcionais"] or 0) - (pausas["margem_pausas"] or 0))
+            finais["Cumprimento das pausas"] = [
+                rf"F_p=\max\left(0,10-50\times\frac{{{numero_formula(extras)}}}{{{numero_formula(n_plant)}}}\right)={numero_formula(pausas['nota_frequencia_pausas'])}",
+                rf"P_{{diurno}}=\frac{{{wd:g}\times{numero_formula(pausas['nota_duracao_pausas'])}+{wf:g}\times{numero_formula(pausas['nota_frequencia_pausas'])}}}{{{wd + wf:g}}}={numero_formula(score)}",
+            ]
+
+    faltas = pessoa["faltas_injustificadas"]
+    if "Assiduidade" not in finais:
+        score = pessoa["notas"].get("pontos_assiduidade")
+        finais["Assiduidade"] = [r"A=\text{pendente}" if faltas is None or score is None else
+                                 rf"A=\max(0,10-2\times{numero_formula(faltas)})={numero_formula(score)}"]
+
+    usados = estado["rankings"].get(turno, {}).get("criterios", []) if turno else []
+    geral = next((item["nota"] for item in estado["rankings"].get(turno, {}).get("geral", []) if item["agente"] == agente), None) if turno else None
+    if usados and geral is not None:
+        termos = [f"{pesos[chave]:g}\\times{numero_formula(pessoa['notas'][chave])}" for chave in usados]
+        total_pesos = sum(pesos[chave] for chave in usados)
+        finais["geral"] = [rf"N_{{geral}}=\frac{{{' + '.join(termos)}}}{{{total_pesos:g}}}={numero_formula(geral)}"]
+    else:
+        finais["geral"] = [r"N_{geral}=\text{pendente}"]
+    return finais
+
+
+def exibir_criterios(painel, estado, pessoa=None):
     regras = dict(painel.metodologia)
     st.markdown("<h1>Critérios e fórmulas</h1>", unsafe_allow_html=True)
     st.markdown(
-        "<p>A nota geral pondera os critérios que têm nota completa para todos no turno:</p>",
+        "<p>As fórmulas abaixo são exemplos da conta. A ideia é mostrar, em etapas, de onde vem cada nota.</p>",
         unsafe_allow_html=True,
     )
-    st.latex(r"N_{geral}=\frac{\sum_j w_jN_j}{\sum_j w_j}")
-    st.caption("Pesos atuais: " + " · ".join(
+    pessoais = formulas_pessoais(painel, estado, pessoa) if pessoa else None
+    if pessoais:
+        st.latex(pessoais["geral"][0])
+    else:
+        st.latex(r"N_{geral}=\frac{\sum_j w_jN_j}{\sum_j w_j}")
+    st.markdown("**Como chega à nota geral**\n\n1. Multiplicamos a nota de cada critério pelo peso dele.\n2. Somamos esses resultados.\n3. Dividimos pela soma dos pesos.\n\nSó entram critérios com nota completa para todos os operadores daquele turno.")
+    st.caption("Pesos atuais dos critérios: " + " · ".join(
         f"{CATEGORIAS[chave]} {peso:g}" for chave, peso in estado["pesos_criterios"].items()
     ))
     explicacoes = {
-        "Qualidade e procedimentos": "Nota de avaliação das chamadas e dos procedimentos. Ainda pendente de avaliação.",
-        "Agilidade": "T é o tempo médio de espera em segundos. A meta m é 6 s no diurno e 5 s no noturno.",
-        "Horas improdutivas": "C são ligações concluídas, N são tentativas não atendidas, B são os minutos de pausas contabilizados (todas, exceto refeição), F é a franquia acumulada e H são as horas previstas avaliadas.",
-        "Cumprimento das pausas": "Dᵢ é a nota de duração do plantão i; Eᵢ é o excesso de minutos nesse plantão; Hᵢ são as horas do plantão. n é o número de plantões, M a margem de ocorrências excepcionais e x os dias excepcionais acima da margem.",
-        "Pontualidade": "n é o número de plantões avaliados, a é o número de atrasos e aₑ são os atrasos acima da margem de 5%. G é a nota de gravidade por plantão.",
-        "Assiduidade": "f é o total de faltas injustificadas confirmadas na campanha.",
+        "Qualidade e procedimentos": [
+            "A avaliação tem dois campos, cada um de 0 a 10: **Atendimento** e **Resolução**.",
+            f"Multiplicamos cada nota pelo peso configurado. Agora os pesos são Atendimento {estado['pesos_subcriterios']['qualidade_atendimento']:g} e Resolução {estado['pesos_subcriterios']['qualidade_resolucao']:g}.",
+            "Somamos os dois resultados e dividimos pela soma dos pesos. Se os pesos forem iguais, a conta vira a média simples das duas notas.",
+            "Se faltar um campo que tenha peso maior que zero, a nota de qualidade fica pendente para aquela pessoa.",
+        ],
+        "Agilidade": [
+            "Pegamos o tempo médio, em segundos, entre o início do toque e o atendimento.",
+            "A meta é 6 segundos no diurno e 5 segundos no noturno. Até a meta, a nota é 10.",
+            "A cada segundo acima da meta, descontamos 2 pontos, proporcionalmente. A nota não fica abaixo de zero.",
+            "Exemplo: no diurno, média de 7,5 segundos fica 1,5 segundo acima da meta; a nota é 7.",
+        ],
+        "Horas improdutivas": [
+            "**1. Calculamos a taxa de atendimento.** Dividimos as ligações concluídas pela soma das concluídas e das tentativas não atendidas. O resultado vira porcentagem e considera o período todo.",
+            "**2. Transformamos essa taxa em nota.** Com 98% ou mais, a nota de atendimento é 10. Abaixo de 98%, tiramos 0,5 ponto para cada ponto percentual abaixo. Exemplo: 95% resulta em 8,5.",
+            "**3. Somamos as pausas que contam como improdutivas.** Entram as pausas registradas nos plantões avaliados; descontamos somente as pausas de refeição.",
+            "**4. Descontamos a franquia de pausas.** No noturno, a franquia é 80 minutos por plantão. Na maioria dos plantões diurnos, são 50 minutos: 20 minutos de base mais 30 minutos de refeição. Em jornadas especiais, a refeição prevista pode ser 0, 30 ou 60 minutos, conforme a escala e a data. Somamos as franquias dos plantões avaliados; o que passar desse total é o excesso.",
+            "**5. Calculamos o percentual de excesso.** Dividimos os minutos que passaram da franquia pelas horas previstas avaliadas, convertidas em minutos. Até 0,5% de excesso, a nota de horas é 10. Acima disso, descontamos 2 pontos por ponto percentual adicional; por exemplo, 1,5% de excesso dá nota 8. A nota mínima é zero.",
+            f"**6. Juntamos as duas notas.** Com os pesos atuais, Atendimento vale {estado['pesos_subcriterios']['horas_atendimento']:g} e Horas improdutivas vale {estado['pesos_subcriterios']['horas_improdutivas']:g}. Multiplicamos cada nota pelo peso e dividimos pela soma dos pesos.",
+            "Se não houver ligações para calcular a taxa ou plantões avaliáveis para calcular as horas, essa nota fica pendente.",
+        ],
+        "Cumprimento das pausas": [
+            "Primeiro calculamos cada plantão avaliado separadamente. Para cada um, comparamos o tempo excedente das pausas permitidas com a duração prevista do plantão.",
+            "A nota de duração começa em 10. O desconto é maior em plantões menores: por exemplo, a cada 6 minutos excedentes em um plantão de 12 horas, perde-se 1 ponto. A nota mínima é zero.",
+            "No diurno, também verificamos a frequência de dias excepcionais: 3 ou mais Pausas 10 somando mais de 20 minutos no mesmo plantão.",
+            "Desconsideramos uma margem de 5% dos plantões avaliados, arredondada para cima. Só os dias excepcionais acima dessa margem reduzem a nota de frequência.",
+            f"No diurno, combinamos duração ({estado['pesos_subcriterios']['pausas_duracao']:g}) e frequência ({estado['pesos_subcriterios']['pausas_frequencia']:g}) pelos pesos configurados. No noturno, a nota usa somente duração.",
+        ],
+        "Pontualidade": [
+            "Para cada plantão, usamos o primeiro login e aplicamos a tolerância de 5 minutos.",
+            "Contamos os atrasos e deixamos uma margem de 5% dos plantões avaliados, arredondada para cima. A nota de frequência considera apenas os atrasos além dessa margem.",
+            "Também calculamos a gravidade: cada plantão começa com 10 pontos e perde 1 ponto por cada 6 minutos de atraso além da tolerância, proporcionalmente.",
+            f"Por fim, combinamos frequência ({estado['pesos_subcriterios']['pontualidade_frequencia']:g}) e gravidade ({estado['pesos_subcriterios']['pontualidade_gravidade']:g}) usando os pesos configurados.",
+        ],
+        "Assiduidade": [
+            "A administração registra o número de faltas injustificadas confirmadas na campanha.",
+            "Começamos com 10 pontos e descontamos 2 pontos por falta. A nota mínima é zero.",
+            "Férias, folgas e ausências justificadas não entram. Se as faltas ainda não foram confirmadas, a nota fica pendente.",
+        ],
     }
     for criterio in CATEGORIAS.values():
         st.markdown(f'<h2 class="criterion-heading">{escape(criterio)}</h2>', unsafe_allow_html=True)
-        st.caption("Fórmula")
-        if criterio == "Qualidade e procedimentos":
+        st.caption("Sua conta neste período" if pessoais else "Exemplo da fórmula")
+        if pessoais:
+            for formula in pessoais[criterio]:
+                st.latex(formula)
+        elif criterio == "Qualidade e procedimentos":
             st.latex(r"Q=\frac{w_aA+w_rR}{w_a+w_r}")
-            st.caption(
-                f"Atendimento {estado['pesos_subcriterios']['qualidade_atendimento']:g}% · "
-                f"Resolução {estado['pesos_subcriterios']['qualidade_resolucao']:g}%"
-            )
-        elif criterio == "Horas improdutivas":
-            st.latex(FORMULAS[criterio])
-            st.caption(
-                f"Atendimento {estado['pesos_subcriterios']['horas_atendimento']:g}% · "
-                f"Horas improdutivas {estado['pesos_subcriterios']['horas_improdutivas']:g}%"
-            )
-        elif criterio == "Pontualidade":
-            st.latex(FORMULAS[criterio])
-            st.caption(
-                f"Frequência {estado['pesos_subcriterios']['pontualidade_frequencia']:g}% · "
-                f"Gravidade {estado['pesos_subcriterios']['pontualidade_gravidade']:g}%"
-            )
-        elif criterio == "Cumprimento das pausas":
-            st.latex(FORMULAS[criterio])
-            st.caption(
-                f"Duração {estado['pesos_subcriterios']['pausas_duracao']:g}% · "
-                f"Frequência {estado['pesos_subcriterios']['pausas_frequencia']:g}% (diurno; noturno usa duração)"
-            )
         else:
-            st.latex(FORMULAS[criterio])
-        st.markdown(
-            f'<p class="formula-note">{escape(explicacoes[criterio])}</p>',
-            unsafe_allow_html=True,
-        )
+            for formula in FORMULAS[criterio]:
+                st.latex(formula)
+        st.markdown("**Como calcular, passo a passo**\n\n" + "\n".join(
+            f"{indice}. {texto}" for indice, texto in enumerate(explicacoes[criterio], 1)
+        ))
         regra = regras.get(criterio)
         regra_extra = regras.get("Franquia e excesso de pausas") if criterio == "Horas improdutivas" else None
-        if regra:
-            st.markdown(f"<p>{escape(regra)}</p>", unsafe_allow_html=True)
-        if regra_extra:
-            st.markdown(f"<p>{escape(regra_extra)}</p>", unsafe_allow_html=True)
+        if regra or regra_extra:
+            with st.expander("Detalhes técnicos da regra"):
+                if regra:
+                    st.write(regra)
+                if regra_extra:
+                    st.write(regra_extra)
 
 
 def exibir_cadastro(painel, estado):
@@ -312,6 +483,18 @@ def exibir_cadastro(painel, estado):
     else:
         st.info("O resultado geral aparecerá quando os critérios ativos tiverem notas completas para o turno.")
 
+    st.markdown('<h2 class="criterion-heading">Acesso dos operadores</h2>', unsafe_allow_html=True)
+    if estado["avaliacao_finalizada"]:
+        st.success("A avaliação está finalizada. A página de fórmulas personalizadas está liberada para os operadores.")
+        if st.button("Reabrir avaliação", key="reabrir_avaliacao"):
+            painel.definir_avaliacao_finalizada(False)
+            st.rerun()
+    else:
+        st.info("A página Critérios e fórmulas ficará disponível aos operadores depois de finalizar a avaliação.")
+        if st.button("Finalizar avaliação e liberar fórmulas", type="primary", key="finalizar_avaliacao"):
+            painel.definir_avaliacao_finalizada(True)
+            st.rerun()
+
 
 def exibir_painel():
     try:
@@ -331,6 +514,8 @@ def exibir_painel():
     with col_sair:
         sair = st.button("Sair", width="stretch")
     if sair:
+        st.session_state.pop("perfil_argos", None)
+        st.session_state.pop("agente_argos", None)
         st.session_state.pop("admin_autenticado", None)
         st.rerun()
     if pagina == "Critérios e fórmulas":
@@ -374,7 +559,114 @@ def exibir_painel():
     st.markdown("".join(partes), unsafe_allow_html=True)
 
 
+def filtrar_ranking_operador(ranking, agente):
+    return [item for item in ranking if item["posicao"] <= 3 or item["agente"] == agente]
+
+
+def exibir_sobre():
+    st.markdown("<h1>Sobre esta avaliação</h1>", unsafe_allow_html=True)
+    st.markdown("""
+    ### De onde vêm os dados
+
+    A avaliação reúne registros de atendimento do **Callmetrics** e informações de jornada do **sistema de ponto** para o período indicado no painel.
+
+    ### Como a qualidade foi avaliada
+
+    As notas de **Atendimento** e **Resolução** foram atribuídas pela supervisora, que analisou uma amostra aleatória de atendimentos de cada operador dentro do período.
+
+    ### Para que usamos as informações
+
+    O painel foi criado para apoiar a premiação de fim de ano e também para ajudar a melhorar o atendimento ao cliente e as condições de trabalho. Os resultados podem apontar temas para acompanhamento e orientar futuros treinamentos.
+
+    ### Acesso e transparência
+
+    O acesso é restrito a usuários autorizados. Cada operador consulta suas próprias notas; os destaques dos três primeiros lugares são exibidos aos usuários autorizados. A administração pode consultar os dados necessários para conferir os cálculos e revisar resultados. Os dados não são publicados em páginas públicas e são usados para esta avaliação e para as melhorias relacionadas a ela.
+    """)
+
+
+def exibir_operador():
+    try:
+        painel = Painel(CSV_PADRAO, BANCO_PADRAO, TOLERANCIA_LOGIN_MINUTOS)
+        estado = painel.estado()
+    except Exception as erro:
+        st.error(f"Não foi possível carregar o painel: {erro}")
+        st.stop()
+
+    agente = st.session_state["agente_argos"]
+    pessoa = next((item for item in estado["colaboradores"] if item["agente"] == agente), None)
+    st.markdown('<header><strong>ARGOS</strong></header>', unsafe_allow_html=True)
+    paginas = ["Página inicial", "Sobre"]
+    if estado["avaliacao_finalizada"]:
+        paginas.insert(1, "Critérios e fórmulas")
+    col_nav, col_sair = st.columns([5, 1], vertical_alignment="center")
+    with col_nav:
+        pagina = st.radio("Página", paginas, horizontal=True, label_visibility="collapsed", key="pagina_operador")
+    with col_sair:
+        sair = st.button("Sair", width="stretch", key="sair_operador")
+    if sair:
+        st.session_state.pop("perfil_argos", None)
+        st.session_state.pop("agente_argos", None)
+        st.session_state.pop("admin_autenticado", None)
+        st.rerun()
+
+    if pagina == "Sobre":
+        exibir_sobre()
+        return
+    if pagina == "Critérios e fórmulas":
+        if pessoa is None:
+            st.markdown("<h1>Critérios e fórmulas</h1>", unsafe_allow_html=True)
+            st.info("Não há uma avaliação individual registrada para este usuário neste período. Fale com a administração para conferir o cadastro.")
+        else:
+            exibir_criterios(painel, estado, pessoa)
+        return
+
+    st.markdown(
+        f'<h1>Olá, {escape(agente.title())}</h1><p>Resultado individual · {escape(" a ".join(estado["periodo"]))}</p>',
+        unsafe_allow_html=True,
+    )
+    if pessoa is None:
+        st.warning("Ainda não há uma avaliação individual deste operador neste período. Os destaques do turno continuam disponíveis abaixo.")
+        turno = st.radio("Turno dos destaques", ("Diurno", "Noturno"), horizontal=True, key="turno_operador_sem_registro")
+    else:
+        turno = pessoa["turno"]
+        if turno not in estado["rankings"]:
+            st.info("Seu turno ainda está pendente de classificação. Os destaques por turno podem ser consultados abaixo.")
+            turno = st.radio("Turno dos destaques", ("Diurno", "Noturno"), horizontal=True, key="turno_operador_pendente")
+
+    grupo = estado["rankings"][turno]
+    melhores = [item for item in grupo["geral"] if item["posicao"] <= 3]
+    partes = [f'<section><h2>Ranking geral · {escape(turno)}</h2><div class="podio">']
+    destaques = {1: [], 2: [], 3: []}
+    for item in melhores:
+        destaques[item["posicao"]].append(item)
+    for posicao, medalha in ((2, "🥈"), (1, "🥇"), (3, "🥉")):
+        if destaques[posicao]:
+            partes.append(cartao_podio(posicao, medalha, destaques[posicao]))
+    partes.append("</div>")
+    if grupo["geral"]:
+        ranking_geral = filtrar_ranking_operador(grupo["geral"], agente if pessoa else None)
+        partes.append(montar_tabela(estado, ranking_geral))
+        partes.append("<p>A tabela mostra os três primeiros e, quando necessário, sua própria linha.</p>")
+    else:
+        partes.append("<p>O ranking geral ainda está pendente para este turno.</p>")
+    partes.append("</section>")
+
+    for chave, titulo in CATEGORIAS.items():
+        ranking = grupo["categorias"].get(chave, [])
+        visiveis = filtrar_ranking_operador(ranking, agente if pessoa else None)
+        partes.append(
+            f'<section class="criterio"><h2>{escape(titulo)}</h2>'
+            f'{montar_tabela_criterio(visiveis)}</section>'
+        )
+    st.markdown("".join(partes), unsafe_allow_html=True)
+
+
 aplicar_estilo()
-if not st.session_state.get("admin_autenticado"):
+if not st.session_state.get("perfil_argos") and st.session_state.get("admin_autenticado"):
+    st.session_state["perfil_argos"] = "admin"
+if not st.session_state.get("perfil_argos"):
     autenticar()
-exibir_painel()
+if st.session_state.get("perfil_argos") == "operador":
+    exibir_operador()
+else:
+    exibir_painel()

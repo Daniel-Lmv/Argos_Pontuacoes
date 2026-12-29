@@ -185,13 +185,14 @@ def montar_tabela_criterio(ranking):
 
 FORMULAS = {
     "Agilidade": [r"A_g=\max\left(0,\;10-2\max(0,T-m)\right)"],
-    "Horas improdutivas": [
+    "Taxa de atendimento": [
         r"R=100\times\frac{C}{C+N}",
         r"N_a=\max\left(0,\min\left(10,10-0.5\max(0,98-R)\right)\right)",
+    ],
+    "Horas improdutivas": [
         r"E=\max(0,P-F)",
         r"I=100\times\frac{E}{60H}",
         r"N_h=\max\left(0,\min\left(10,10-2\max(0,I-0.5)\right)\right)",
-        r"N_{final}=\frac{w_aN_a+w_hN_h}{w_a+w_h}",
     ],
     "Cumprimento das pausas": [
         r"D_i=\max\left(0,10-\frac{E_i}{H_i/2}\right)",
@@ -251,7 +252,6 @@ def formulas_pessoais(painel, estado, pessoa):
                                rf"A_g=\max(0,10-2\max(0,{numero_formula(espera)}-{meta}))={numero_formula(score)}"]
 
     disp = pessoa["disponibilidade"]
-    wa, wh = pesos["horas_atendimento"], pesos["horas_improdutivas"]
     c, n = linha.get("ligacoes_concluidas"), linha.get("tentativas_nao_atendidas")
     taxa = disp["taxa_atendimento_percentual"]
     nota_atendimento = disp["nota_taxa_atendimento"]
@@ -260,18 +260,17 @@ def formulas_pessoais(painel, estado, pessoa):
     horas = disp["horas_previstas_avaliadas"]
     percentual = disp["percentual_improdutivo"]
     nota_horas = disp["nota_horas_improdutivas"]
-    if "Horas improdutivas" not in finais:
-        if pessoa["notas"].get("pontos_horas_improdutivas") is None:
-            finais["Horas improdutivas"] = [r"N_{final}=\text{pendente}"]
-        else:
-            finais["Horas improdutivas"] = [
+    if "Taxa de atendimento" not in finais:
+        score = pessoa["notas"].get("pontos_taxa_atendimento")
+        finais["Taxa de atendimento"] = [r"N_a=\text{pendente}" if score is None else
                 rf"R=100\times\frac{{{numero_formula(c)}}}{{{numero_formula(c)}+{numero_formula(n)}}}={numero_formula(taxa)}\%",
-                rf"N_a=\max\left(0,\min(10,10-0.5\max(0,98-{numero_formula(taxa)}))\right)={numero_formula(nota_atendimento)}",
+                rf"N_a=\max\left(0,\min(10,10-0.5\max(0,98-{numero_formula(taxa)}))\right)={numero_formula(score)}"]
+    if "Horas improdutivas" not in finais:
+        score = pessoa["notas"].get("pontos_horas_improdutivas")
+        finais["Horas improdutivas"] = [r"N_h=\text{pendente}" if score is None else
                 rf"E=\max(0,{numero_formula(excesso_minutos)}-{numero_formula(franquia)})={numero_formula(max(0, (excesso_minutos or 0)-(franquia or 0)))}\text{{ min}}",
                 rf"I=100\times\frac{{E}}{{60\times{numero_formula(horas)}}}={numero_formula(percentual)}\%",
-                rf"N_h=\max\left(0,\min(10,10-2\max(0,{numero_formula(percentual)}-0.5))\right)={numero_formula(nota_horas)}",
-                rf"N_{{final}}=\frac{{{wa:g}\times{numero_formula(nota_atendimento)}+{wh:g}\times{numero_formula(nota_horas)}}}{{{wa + wh:g}}}={numero_formula(pessoa['notas']['pontos_horas_improdutivas'])}",
-            ]
+                rf"N_h=\max\left(0,\min(10,10-2\max(0,{numero_formula(percentual)}-0.5))\right)={numero_formula(score)}"]
 
     pont = pessoa["pontualidade"]
     wf, wg = pesos["pontualidade_frequencia"], pesos["pontualidade_gravidade"]
@@ -351,14 +350,16 @@ def exibir_criterios(painel, estado, pessoa=None):
             "A cada segundo acima da meta, descontamos 2 pontos, proporcionalmente. A nota não fica abaixo de zero.",
             "Exemplo: no diurno, média de 7,5 segundos fica 1,5 segundo acima da meta; a nota é 7.",
         ],
-        "Horas improdutivas": [
+        "Taxa de atendimento": [
             "**1. Calculamos a taxa de atendimento.** Dividimos as ligações concluídas pela soma das concluídas e das tentativas não atendidas. O resultado vira porcentagem e considera o período todo.",
-            "**2. Transformamos essa taxa em nota.** Com 98% ou mais, a nota de atendimento é 10. Abaixo de 98%, tiramos 0,5 ponto para cada ponto percentual abaixo. Exemplo: 95% resulta em 8,5.",
-            "**3. Somamos as pausas que contam como improdutivas.** Entram as pausas registradas nos plantões avaliados; descontamos somente as pausas de refeição.",
-            "**4. Descontamos a franquia de pausas.** No noturno, a franquia é 80 minutos por plantão. Na maioria dos plantões diurnos, são 50 minutos: 20 minutos de base mais 30 minutos de refeição. Em jornadas especiais, a refeição prevista pode ser 0, 30 ou 60 minutos, conforme a escala e a data. Somamos as franquias dos plantões avaliados; o que passar desse total é o excesso.",
-            "**5. Calculamos o percentual de excesso.** Dividimos os minutos que passaram da franquia pelas horas previstas avaliadas, convertidas em minutos. Até 0,5% de excesso, a nota de horas é 10. Acima disso, descontamos 2 pontos por ponto percentual adicional; por exemplo, 1,5% de excesso dá nota 8. A nota mínima é zero.",
-            f"**6. Juntamos as duas notas.** Com os pesos atuais, Atendimento vale {estado['pesos_subcriterios']['horas_atendimento']:g} e Horas improdutivas vale {estado['pesos_subcriterios']['horas_improdutivas']:g}. Multiplicamos cada nota pelo peso e dividimos pela soma dos pesos.",
-            "Se não houver ligações para calcular a taxa ou plantões avaliáveis para calcular as horas, essa nota fica pendente.",
+            "**2. Transformamos essa taxa em nota.** Com 98% ou mais, a nota é 10. Abaixo de 98%, tiramos 0,5 ponto para cada ponto percentual abaixo. Exemplo: 95% resulta em 8,5.",
+            "Se não houver ligações concluídas nem tentativas não atendidas válidas, a nota fica pendente.",
+        ],
+        "Horas improdutivas": [
+            "**1. Somamos as pausas que contam como improdutivas.** Entram as pausas registradas nos plantões avaliados; descontamos somente as pausas de refeição.",
+            "**2. Descontamos a franquia de pausas.** No noturno, a franquia é 80 minutos por plantão. Na maioria dos plantões diurnos, são 50 minutos: 20 minutos de base mais 30 minutos de refeição. Em jornadas especiais, a refeição prevista pode ser 0, 30 ou 60 minutos, conforme a escala e a data. Somamos as franquias dos plantões avaliados; o que passar desse total é o excesso.",
+            "**3. Calculamos o percentual de excesso.** Dividimos os minutos que passaram da franquia pelas horas previstas avaliadas, convertidas em minutos. Até 0,5% de excesso, a nota é 10. Acima disso, descontamos 2 pontos por ponto percentual adicional; por exemplo, 1,5% de excesso dá nota 8. A nota mínima é zero.",
+            "Se não houver plantões avaliáveis para calcular as horas, essa nota fica pendente.",
         ],
         "Cumprimento das pausas": [
             "Primeiro calculamos cada plantão avaliado separadamente. Para cada um, comparamos o tempo excedente das pausas permitidas com a duração prevista do plantão.",
@@ -456,7 +457,6 @@ def exibir_cadastro(painel, estado):
         st.caption("Os subpesos são normalizados pela soma. Para qualidade, o padrão é 50% para cada subtópico.")
         grupos = {
             "Qualidade e procedimentos": (("qualidade_atendimento", "Atendimento"), ("qualidade_resolucao", "Resolução")),
-            "Horas improdutivas": (("horas_atendimento", "Atendimento"), ("horas_improdutivas", "Horas improdutivas")),
             "Pontualidade": (("pontualidade_frequencia", "Frequência"), ("pontualidade_gravidade", "Gravidade")),
             "Cumprimento das pausas": (("pausas_duracao", "Duração"), ("pausas_frequencia", "Frequência (diurno)")),
         }

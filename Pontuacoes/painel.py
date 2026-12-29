@@ -25,6 +25,7 @@ from gerar_pontuacoes import (
 CATEGORIAS = {
     "pontos_qualidade_e_procedimentos": "Qualidade e procedimentos",
     "pontos_agilidade": "Agilidade",
+    "pontos_taxa_atendimento": "Taxa de atendimento",
     "pontos_horas_improdutivas": "Horas improdutivas",
     "pontos_cumprimento_pausas": "Cumprimento das pausas",
     "pontos_pontualidade": "Pontualidade",
@@ -33,6 +34,7 @@ CATEGORIAS = {
 PESOS_CRITERIOS_PADRAO = {
     "pontos_qualidade_e_procedimentos": 1,
     "pontos_agilidade": 2,
+    "pontos_taxa_atendimento": 1,
     "pontos_horas_improdutivas": 1,
     "pontos_cumprimento_pausas": 3,
     "pontos_pontualidade": 3,
@@ -41,8 +43,6 @@ PESOS_CRITERIOS_PADRAO = {
 PESOS_SUBCRITERIOS_PADRAO = {
     "qualidade_atendimento": 50,
     "qualidade_resolucao": 50,
-    "horas_atendimento": 70,
-    "horas_improdutivas": 30,
     "pontualidade_frequencia": 60,
     "pontualidade_gravidade": 40,
     "pausas_duracao": 80,
@@ -78,14 +78,14 @@ CAMPOS_PONTUALIDADE = {
 CAMPOS_DISPONIBILIDADE = {
     "ligacoes_concluidas": "Concluídas",
     "tentativas_nao_atendidas": "Não atendidas",
-    "taxa_atendimento_percentual": "Atendimento (%)",
-    "nota_taxa_atendimento": "Nota atendimento (70%)",
+    "taxa_atendimento_percentual": "Taxa de atendimento (%)",
+    "nota_taxa_atendimento": "Nota de taxa de atendimento",
     "horas_previstas_avaliadas": "Horas previstas avaliadas",
-    "minutos_pausas_avaliadas": "Pausas (exceto refeição) (min)",
+    "minutos_pausas_avaliadas": "Tempo total de pausas, exceto refeição (min)",
     "franquia_acumulada_minutos": "Franquia acumulada (min)",
     "horas_improdutivas": "Horas improdutivas",
     "percentual_improdutivo": "Improdutividade (%)",
-    "nota_horas_improdutivas": "Nota de horas (30%)",
+    "nota_horas_improdutivas": "Nota de hora improdutiva",
 }
 TURNOS = ("Diurno", "Noturno")
 ROTAS = ("/", "/pontuacoes", "/transparencia")
@@ -352,10 +352,6 @@ class Painel:
                 "qualidade_resolucao": subnotas.get((agente, "qualidade_resolucao")),
             }
             nota_qualidade = nota_ponderada(componentes_qualidade, pesos)
-            nota_disponibilidade = nota_ponderada({
-                "horas_atendimento": linha["nota_taxa_atendimento"],
-                "horas_improdutivas": linha["nota_horas_improdutivas"],
-            }, pesos)
             nota_pontualidade = nota_ponderada({
                 "pontualidade_frequencia": linha["nota_frequencia_pontualidade"],
                 "pontualidade_gravidade": linha["nota_gravidade_atrasos"],
@@ -368,7 +364,8 @@ class Painel:
             nota_pausas = nota_ponderada(componentes_pausas, pesos_pausas)
             notas_derivadas = {
                 "pontos_qualidade_e_procedimentos": nota_qualidade,
-                "pontos_horas_improdutivas": nota_disponibilidade,
+                "pontos_taxa_atendimento": linha["nota_taxa_atendimento"],
+                "pontos_horas_improdutivas": linha["nota_horas_improdutivas"],
                 "pontos_pontualidade": nota_pontualidade,
                 "pontos_cumprimento_pausas": nota_pausas,
             }

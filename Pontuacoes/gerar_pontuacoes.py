@@ -523,7 +523,6 @@ def calcular_disponibilidade(resumos, pausas):
         "horas_improdutivas": excesso / 60,
         "percentual_improdutivo": percentual,
         "nota_horas_improdutivas": nota_horas,
-        "pontos_horas_improdutivas": 0.7 * nota_atendimento + 0.3 * nota_horas,
     }).round(2)
 
 
@@ -537,7 +536,8 @@ def montar_dataframe_pontuacoes(dados, periodo, plantoes, banco=BANCO_PADRAO):
     pausas = calcular_cumprimento_pausas(dados, periodo, plantoes, turnos)
     disponibilidade = calcular_disponibilidade(resumos, pausas)
     pausas = pausas.round(2)
-    criterios = pd.DataFrame({"disponibilidade": disponibilidade["pontos_horas_improdutivas"],
+    criterios = pd.DataFrame({"taxa_atendimento": disponibilidade["nota_taxa_atendimento"],
+                              "horas_improdutivas": disponibilidade["nota_horas_improdutivas"],
                               "pausas": pausas["pontos_cumprimento_pausas"],"agilidade": agilidade.round(2), "pontualidade": pontualidade.round(2),
                               "assiduidade": assiduidade.round(2)})
     nota_provisoria = pd.Series(pd.NA, index=turnos.index, dtype="Float64")
@@ -554,7 +554,8 @@ def montar_dataframe_pontuacoes(dados, periodo, plantoes, banco=BANCO_PADRAO):
             "nota_provisoria": nota_provisoria,
             "pontos_qualidade_e_procedimentos": pd.NA,
             "pontos_agilidade": agilidade.round(2),
-            "pontos_horas_improdutivas": criterios["disponibilidade"],
+            "pontos_taxa_atendimento": criterios["taxa_atendimento"],
+            "pontos_horas_improdutivas": criterios["horas_improdutivas"],
             "pontos_cumprimento_pausas": pausas["pontos_cumprimento_pausas"],
             "pontos_pontualidade": pontualidade.round(2),
             "pontos_assiduidade": assiduidade.round(2),
@@ -565,7 +566,7 @@ def montar_dataframe_pontuacoes(dados, periodo, plantoes, banco=BANCO_PADRAO):
         tabela.join(jornadas.drop(columns=["turno_premiacao", "pontos_pontualidade", "pontos_assiduidade"]))
         .join(resumos)
         .join(indicadores)
-        .join(disponibilidade.drop(columns="pontos_horas_improdutivas"))
+        .join(disponibilidade)
         .join(pausas.drop(columns="pontos_cumprimento_pausas"))
         .reset_index()
         .sort_values("agente", key=lambda nomes: nomes.map(chave_alfabetica))
@@ -631,10 +632,14 @@ def criar_metodologia(tolerancia_minutos) -> pd.DataFrame:
                 "Pendente de avaliação das chamadas e dos procedimentos.",
             ),
             (
-                "Horas improdutivas",
-                "70% da nota de atendimento e 30% da nota de horas improdutivas. Notas entre zero e 10. "
+                "Taxa de atendimento",
                 "Taxa estimada = 100 × ligações concluídas / (concluídas + tentativas não atendidas) no período inteiro, incluindo trocas de turno. "
-                "Nota 10 a partir de 98%, menos 0,5 por ponto percentual abaixo. Sem oportunidades ou plantões avaliáveis, nota pendente.",
+                "Nota 10 a partir de 98%, menos 0,5 por ponto percentual abaixo. Sem oportunidades de atendimento, nota pendente.",
+            ),
+            (
+                "Horas improdutivas",
+                "Tempo total de pausas contabilizadas, exceto refeição, é comparado com a franquia acumulada e convertido em percentual das horas previstas. "
+                "Até 0,5% de excesso vale 10; descontam-se 2 pontos por ponto percentual adicional. Sem plantões avaliáveis, nota pendente.",
             ),
             (
                 "Franquia e excesso de pausas",

@@ -533,13 +533,16 @@ def calcular_disponibilidade(resumos, pausas, turnos):
     }).round(2)
 
 
-def calcular_nota_horas_improdutivas(minutos_pausas, turnos):
-    """Compara o tempo total de pausas entre operadores do mesmo turno."""
+def calcular_nota_horas_improdutivas(minutos_pausas, turnos, plantoes_avaliados=None):
+    """Compara a média de pausas improdutivas por plantão dentro de cada turno."""
+    if plantoes_avaliados is None:
+        plantoes_avaliados = pd.Series(1, index=minutos_pausas.index, dtype="Float64")
+    medias = minutos_pausas / plantoes_avaliados.where(plantoes_avaliados > 0)
     notas = pd.Series(pd.NA, index=minutos_pausas.index, dtype="Float64")
     turnos_validos = turnos.dropna()
     for turno in turnos_validos.unique():
         indices_turno = turnos.index[turnos.eq(turno).fillna(False)]
-        valores = minutos_pausas.loc[indices_turno].dropna()
+        valores = medias.loc[indices_turno].dropna()
         if valores.empty:
             continue
         if len(valores) == 1:
@@ -560,7 +563,8 @@ def montar_dataframe_pontuacoes(dados, periodo, plantoes, banco=BANCO_PADRAO):
     pausas = calcular_cumprimento_pausas(dados, periodo, plantoes, turnos)
     disponibilidade = calcular_disponibilidade(resumos, pausas, turnos)
     disponibilidade["nota_horas_improdutivas"] = calcular_nota_horas_improdutivas(
-        disponibilidade["minutos_pausas_comparacao"], turnos
+        disponibilidade["minutos_pausas_comparacao"], turnos,
+        pausas["plantoes_avaliados_pausas"],
     )
     pausas = pausas.round(2)
     criterios = pd.DataFrame({"taxa_atendimento": disponibilidade["nota_taxa_atendimento"],
@@ -659,14 +663,15 @@ def criar_metodologia(tolerancia_minutos) -> pd.DataFrame:
                 "Pendente de avaliação das chamadas e dos procedimentos.",
             ),
             (
-                "Taxa de atendimento",
-                "Taxa estimada = 100 × ligações concluídas / (concluídas + tentativas não atendidas) no período inteiro, incluindo trocas de turno. "
-                "Nota 10 a partir de 98%, menos 0,5 por ponto percentual abaixo. Sem oportunidades de atendimento, nota pendente.",
+                "Volume de atendimento",
+                "Comparamos operadores do mesmo turno em duas medidas: chamadas atendidas (mais é melhor) e chamadas perdidas (menos é melhor). "
+                "Cada medida é convertida para uma nota de 0 a 10 pela posição entre o menor e o maior volume do turno. "
+                "A nota final combina as duas notas pelos pesos configurados; sem contagens válidas, fica pendente.",
             ),
             (
-                "Horas improdutivas",
-                "Tempo total de pausas contabilizadas, exceto refeição, menos a franquia acumulada, gera a quantidade de horas improdutivas. "
-                "A nota compara o total de pausas, em horas, entre pessoas do mesmo turno e distribui notas de 10 a 0 conforme a posição. "
+                "Nota de horas improdutivas",
+                "Somamos as pausas contabilizadas, exceto refeição e, no noturno, pausas operacionais; dividimos pelos plantões avaliados. "
+                "A nota compara a média por plantão entre pessoas do mesmo turno e distribui notas de 10 a 0 conforme a posição. "
                 "Empates dividem as posições; sem plantões avaliáveis, a nota fica pendente.",
             ),
             (

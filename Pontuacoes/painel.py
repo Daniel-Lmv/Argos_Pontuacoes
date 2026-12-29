@@ -25,7 +25,7 @@ from gerar_pontuacoes import (
 CATEGORIAS = {
     "pontos_qualidade_e_procedimentos": "Qualidade e procedimentos",
     "pontos_agilidade": "Agilidade",
-    "pontos_taxa_atendimento": "Taxa de atendimento",
+    "pontos_taxa_atendimento": "Volume de atendimento",
     "pontos_horas_improdutivas": "Nota de horas improdutivas",
     "pontos_cumprimento_pausas": "Cumprimento das pausas",
     "pontos_pontualidade": "Pontualidade",
@@ -51,6 +51,7 @@ PESOS_SUBCRITERIOS_PADRAO = {
     "pausas_frequencia": 20,
 }
 PESOS_PADRAO = {**PESOS_CRITERIOS_PADRAO, **PESOS_SUBCRITERIOS_PADRAO}
+VERSAO_PESOS_PADRAO = 2
 NOTAS_QUALIDADE_INICIAIS = {
     "ABNER FELIPE": (9, 9),
     "AUGUSTO CESAR": (7, 10),
@@ -84,8 +85,8 @@ CAMPOS_DISPONIBILIDADE = {
     "tentativas_nao_atendidas": "Não atendidas",
     "nota_taxa_atendidas": "Nota de chamadas atendidas",
     "nota_taxa_perdidas": "Nota de chamadas perdidas",
-    "taxa_atendimento_percentual": "Taxa de atendimento (%)",
-    "nota_taxa_atendimento": "Nota de taxa de atendimento",
+    "taxa_atendimento_percentual": "Taxa percentual de atendimento (%)",
+    "nota_taxa_atendimento": "Nota de volume de atendimento",
     "horas_previstas_avaliadas": "Horas previstas avaliadas",
     "minutos_pausas_avaliadas": "Pausas avaliadas, exceto refeição e operacionais no noturno (min)",
     "minutos_pausas_operacionais": "Pausas operacionais (min)",
@@ -238,6 +239,11 @@ class Painel:
                 )
             """)
             conexao.execute("""
+                CREATE TABLE IF NOT EXISTS versao_pesos_painel (
+                    periodo TEXT PRIMARY KEY, versao INTEGER NOT NULL
+                )
+            """)
+            conexao.execute("""
                 CREATE TABLE IF NOT EXISTS inicializacao_painel (
                     periodo TEXT PRIMARY KEY, notas_qualidade_inseridas INTEGER NOT NULL DEFAULT 0
                 )
@@ -247,6 +253,18 @@ class Painel:
                     periodo TEXT PRIMARY KEY, finalizada INTEGER NOT NULL DEFAULT 0 CHECK(finalizada IN (0, 1))
                 )
             """)
+            versao_pesos = conexao.execute(
+                "SELECT versao FROM versao_pesos_painel WHERE periodo=?", (self.escopo,)
+            ).fetchone()
+            if not versao_pesos or versao_pesos[0] < VERSAO_PESOS_PADRAO:
+                conexao.executemany("""
+                    INSERT INTO pesos_painel VALUES (?, ?, ?)
+                    ON CONFLICT(periodo, chave) DO UPDATE SET peso=excluded.peso
+                """, [(self.escopo, chave, peso) for chave, peso in PESOS_PADRAO.items()])
+                conexao.execute("""
+                    INSERT INTO versao_pesos_painel VALUES (?, ?)
+                    ON CONFLICT(periodo) DO UPDATE SET versao=excluded.versao
+                """, (self.escopo, VERSAO_PESOS_PADRAO))
             for chave, peso in PESOS_PADRAO.items():
                 conexao.execute(
                     "INSERT OR IGNORE INTO pesos_painel VALUES (?, ?, ?)",
@@ -478,7 +496,7 @@ class Painel:
         partes.append('<section id="regras"><h2>Como calculamos as notas</h2><p>Média simples dos critérios com notas para todo o turno. Empates compartilham a posição.</p>')
         for chave in ("Turno de premiação", "Agilidade", "Pontualidade", "Assiduidade",
                       "Cumprimento das pausas", "Duração das pausas", "Frequência das pausas",
-                      "Qualidade e procedimentos", "Horas improdutivas", "Franquia e excesso de pausas"):
+                      "Qualidade e procedimentos", "Nota de horas improdutivas", "Franquia e excesso de pausas"):
             partes.append(f"<details><summary>{chave}</summary><p>{escape(regras[chave])}</p></details>")
         modelo = (PASTA / "apresentacao.html").read_text("utf8")
         return modelo.replace("{{periodo}}", " a ".join(self.periodo)).replace("{{conteudo}}", "".join(partes) + "</section>").encode()

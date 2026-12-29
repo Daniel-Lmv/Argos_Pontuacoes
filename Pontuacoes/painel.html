@@ -23,7 +23,9 @@ document.querySelectorAll('nav a').forEach(a => { if (a.getAttribute('href') ===
 const entities = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => entities[char]);
 const decimal = new Intl.NumberFormat('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2});
+const quantidade = new Intl.NumberFormat('pt-BR', {maximumFractionDigits:0});
 const nota = value => value == null ? '—' : decimal.format(value);
+const formatarQuantidade = value => value == null ? '—' : quantidade.format(value);
 let estado;
 let turno = new URLSearchParams(location.search).get('turno') === 'Noturno' ? 'Noturno' : 'Diurno';
 
@@ -106,7 +108,7 @@ function linhaEditor(c, chave) {
   const detalhesDisponibilidade = chave === 'pontos_taxa_atendimento'
     ? ['ligacoes_concluidas', 'tentativas_nao_atendidas', 'taxa_atendimento_percentual', 'nota_taxa_atendimento']
     : ['minutos_pausas_avaliadas', 'nota_horas_improdutivas', 'horas_previstas_avaliadas', 'franquia_acumulada_minutos', 'percentual_improdutivo'];
-  return `<tr data-agente="${esc(c.agente)}"><td>${esc(c.agente)}</td><td>${esc(c.turno || 'Pendente')}</td><td class="atual">${nota(c.notas[chave])}</td>${chave === 'pontos_qualidade_e_procedimentos' ? `<td>${nota(c.subnotas_qualidade.qualidade_atendimento)}</td><td>${nota(c.subnotas_qualidade.qualidade_resolucao)}</td>` : ''}${chave === 'pontos_pontualidade' ? Object.keys(estado.campos_pontualidade).map(k => `<td>${nota(c.pontualidade[k])}</td>`).join('') : ''}${['pontos_taxa_atendimento', 'pontos_horas_improdutivas'].includes(chave) ? detalhesDisponibilidade.map(k => `<td>${nota(c.disponibilidade[k])}</td>`).join('') : ''}${chave === 'pontos_cumprimento_pausas' ? `<td>${esc(c.plantoes_pausas ?? '—')}</td><td>${nota(c.excesso_pausas)}</td><td>${nota(c.media_excesso_pausas)}</td><td>${nota(c.pausas.nota_duracao_pausas)}</td><td>${c.turno === 'Diurno' ? nota(c.pausas.dias_excepcionais) : '—'}</td><td>${c.turno === 'Diurno' ? nota(c.pausas.margem_pausas) : '—'}</td><td>${nota(c.pausas.nota_frequencia_pausas)}</td>` : ''}<td class="origem">${origem(c, chave)}</td><td>
+  return `<tr data-agente="${esc(c.agente)}"><td>${esc(c.agente)}</td><td>${esc(c.turno || 'Pendente')}</td><td class="atual">${nota(c.notas[chave])}</td>${chave === 'pontos_qualidade_e_procedimentos' ? `<td>${nota(c.subnotas_qualidade.qualidade_atendimento)}</td><td>${nota(c.subnotas_qualidade.qualidade_resolucao)}</td>` : ''}${chave === 'pontos_pontualidade' ? Object.keys(estado.campos_pontualidade).map(k => `<td>${nota(c.pontualidade[k])}</td>`).join('') : ''}${['pontos_taxa_atendimento', 'pontos_horas_improdutivas'].includes(chave) ? detalhesDisponibilidade.map(k => `<td>${['ligacoes_concluidas', 'tentativas_nao_atendidas'].includes(k) ? formatarQuantidade(c.disponibilidade[k]) : nota(c.disponibilidade[k])}</td>`).join('') : ''}${chave === 'pontos_cumprimento_pausas' ? `<td>${esc(c.plantoes_pausas ?? '—')}</td><td>${nota(c.excesso_pausas)}</td><td>${nota(c.media_excesso_pausas)}</td><td>${nota(c.pausas.nota_duracao_pausas)}</td><td>${c.turno === 'Diurno' ? nota(c.pausas.dias_excepcionais) : '—'}</td><td>${c.turno === 'Diurno' ? nota(c.pausas.margem_pausas) : '—'}</td><td>${nota(c.pausas.nota_frequencia_pausas)}</td>` : ''}<td class="origem">${origem(c, chave)}</td><td>
     <input class="nota" type="number" min="0" max="10" step="0.01" inputmode="decimal" aria-label="Nota manual de ${esc(c.agente)}" value="${esc(manual)}" placeholder="${auto == null ? '—' : nota(auto)}">
     </td><td><input type="text" maxlength="500" aria-label="Justificativa de ${esc(c.agente)}" value="${esc(c.justificativas[chave])}" placeholder="Sem dados sensíveis"></td></tr>`;
 }

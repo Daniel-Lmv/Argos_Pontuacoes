@@ -130,6 +130,10 @@ def formatar_nota(valor):
     return "—" if valor is None or pd.isna(valor) else f"{float(valor):.2f}".replace(".", ",")
 
 
+def formatar_quantidade(valor):
+    return "—" if valor is None or pd.isna(valor) else f"{float(valor):,.0f}".replace(",", ".")
+
+
 def cartao_podio(posicao, medalha, itens):
     partes = [f'<article class="lugar-{posicao}"><small>{medalha} · {posicao}º lugar</small>']
     if len(itens) > 1:
@@ -171,7 +175,7 @@ def montar_tabela(estado, ranking, recolhivel=True):
                 partes.append(f"<td>{formatar_nota(qualidade['qualidade_atendimento'])}</td><td>{formatar_nota(qualidade['qualidade_resolucao'])}</td>")
             if chave == "pontos_taxa_atendimento":
                 disp = pessoa["disponibilidade"]
-                partes.append(f"<td>{formatar_nota(disp['ligacoes_concluidas'])}</td><td>{formatar_nota(disp['tentativas_nao_atendidas'])}</td>")
+                partes.append(f"<td>{formatar_quantidade(disp['ligacoes_concluidas'])}</td><td>{formatar_quantidade(disp['tentativas_nao_atendidas'])}</td>")
             if chave == "pontos_horas_improdutivas":
                 disp = pessoa["disponibilidade"]
                 total_pausas_horas = disp["minutos_pausas_avaliadas"] / 60 if disp["minutos_pausas_avaliadas"] is not None else None
@@ -203,7 +207,7 @@ def montar_tabela_criterio(estado, ranking, chave):
             detalhe_horas = f"<td>{formatar_nota(qualidade['qualidade_atendimento'])}</td><td>{formatar_nota(qualidade['qualidade_resolucao'])}</td>"
         elif chave == "pontos_taxa_atendimento":
             disp = por_nome[item["agente"]]["disponibilidade"]
-            detalhe_horas = f"<td>{formatar_nota(disp['ligacoes_concluidas'])}</td><td>{formatar_nota(disp['tentativas_nao_atendidas'])}</td>"
+            detalhe_horas = f"<td>{formatar_quantidade(disp['ligacoes_concluidas'])}</td><td>{formatar_quantidade(disp['tentativas_nao_atendidas'])}</td>"
         elif chave == "pontos_horas_improdutivas":
             disp = por_nome[item["agente"]]["disponibilidade"]
             total_pausas_horas = disp["minutos_pausas_avaliadas"] / 60 if disp["minutos_pausas_avaliadas"] is not None else None

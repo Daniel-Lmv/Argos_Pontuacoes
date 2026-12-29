@@ -384,6 +384,7 @@ def tipo_pausa_pontuada(motivo):
         "PAUSA10": "curta", "PAUSA10MIN": "curta",
         "PAUSAREFEICAO": "refeicao", "REFEICAO": "refeicao", "REFEIO30": "refeicao",
         "PAUSANOTURNA": "noturna", "NOTURNA": "noturna", "PAUSANOTURNA45": "noturna",
+        "PAUSAOPERACIONAL": "operacional", "OPERACIONAL": "operacional",
     }.get(nome)
 
 
@@ -410,6 +411,7 @@ def calcular_cumprimento_pausas(dados, periodo, plantoes, turnos):
                 curtas=0,
                 segundos=0,
                 pausa_s_disponibilidade=0,
+                pausa_s_operacional=0,
                 horas=(fim-inicio).total_seconds()/3600,
             )
 
@@ -461,7 +463,7 @@ def calcular_cumprimento_pausas(dados, periodo, plantoes, turnos):
     pausas_disponibilidade = pausas_disponibilidade.drop_duplicates(
         ["agente", "inicio_pausa", "fim_pausa"]
     ).sort_values("inicio_pausa")
-    for agente, inicio, fim, _, _ in pausas_disponibilidade.itertuples(
+    for agente, inicio, fim, _, tipo in pausas_disponibilidade.itertuples(
         index=False, name=None
     ):
         if pd.isna(inicio) or pd.isna(fim) or inicio >= fim:
@@ -475,6 +477,8 @@ def calcular_cumprimento_pausas(dados, periodo, plantoes, turnos):
             continue
         segundos = (min(fim, periodo[1]) - inicio).total_seconds()
         avaliados[chave]["pausa_s_disponibilidade"] += segundos
+        if tipo == "operacional":
+            avaliados[chave]["pausa_s_operacional"] += segundos
 
     linhas = []
     for (agente, inicio), r in avaliados.items():
@@ -482,9 +486,10 @@ def calcular_cumprimento_pausas(dados, periodo, plantoes, turnos):
         duracao = max(0, NOTA_MAXIMA - r["excesso"] / (r["horas"] / 2))
         franquia = 80 if turnos.loc[agente] == "Noturno" else 20 + minutos_refeicao(agente, "Diurno", inicio.date())
         linhas.append((agente, r["excesso"], duracao, int(excepcional), r["horas"],
-                       r["pausa_s_disponibilidade"] / 60, franquia))
+                       r["pausa_s_disponibilidade"] / 60, franquia,
+                       r["pausa_s_operacional"] / 60))
     base = pd.DataFrame(linhas, columns=["agente", "excesso", "duracao", "excepcional",
-                                         "horas", "pausa_min", "franquia"])
+                                         "horas", "pausa_min", "franquia", "pausa_operacional_min"])
     resultado = base.groupby("agente").agg(
         plantoes_avaliados_pausas=("excesso", "size"),
         minutos_excedentes_pausas=("excesso", "sum"),
@@ -493,6 +498,7 @@ def calcular_cumprimento_pausas(dados, periodo, plantoes, turnos):
         dias_excepcionais=("excepcional", "sum"),
         horas_previstas_avaliadas=("horas", "sum"),
         minutos_pausas_avaliadas=("pausa_min", "sum"),
+        minutos_pausas_operacionais=("pausa_operacional_min", "sum"),
         franquia_acumulada_minutos=("franquia", "sum"),
     ).astype("Float64").reindex(turnos.index)
     n = resultado["plantoes_avaliados_pausas"]
@@ -506,14 +512,16 @@ def calcular_cumprimento_pausas(dados, periodo, plantoes, turnos):
     return resultado
 
 
-def calcular_disponibilidade(resumos, pausas):
+def calcular_disponibilidade(resumos, pausas, turnos):
     atendidas = resumos["ligacoes_concluidas"].astype("Float64")
     perdidas = resumos["tentativas_nao_atendidas"].astype("Float64")
     total = atendidas + perdidas
     taxa = 100 * atendidas / total.where((total > 0) & (atendidas >= 0) & (perdidas >= 0))
     nota_atendimento = (10 - (98 - taxa) * 0.5).clip(0, 10)
     # A franquia compensa os dias entre si, ao contrário do critério de pausas.
-    excesso = (pausas["minutos_pausas_avaliadas"] - pausas["franquia_acumulada_minutos"]).clip(lower=0)
+    desconto_operacional = pausas["minutos_pausas_operacionais"].where(turnos.eq("Noturno"), 0).fillna(0)
+    minutos_comparacao = (pausas["minutos_pausas_avaliadas"] - desconto_operacional).clip(lower=0)
+    excesso = (minutos_comparacao - pausas["franquia_acumulada_minutos"]).clip(lower=0)
     previstas = pausas["horas_previstas_avaliadas"]
     percentual = 100 * excesso / (60 * previstas.where(previstas > 0))
     return pd.DataFrame({
@@ -521,23 +529,24 @@ def calcular_disponibilidade(resumos, pausas):
         "nota_taxa_atendimento": nota_atendimento,
         "horas_improdutivas": excesso / 60,
         "percentual_improdutivo": percentual,
+        "minutos_pausas_comparacao": minutos_comparacao,
     }).round(2)
 
 
-def calcular_nota_horas_improdutivas(horas_improdutivas, turnos):
-    """Compara as horas improdutivas entre operadores do mesmo turno."""
-    notas = pd.Series(pd.NA, index=horas_improdutivas.index, dtype="Float64")
+def calcular_nota_horas_improdutivas(minutos_pausas, turnos):
+    """Compara o tempo total de pausas entre operadores do mesmo turno."""
+    notas = pd.Series(pd.NA, index=minutos_pausas.index, dtype="Float64")
     turnos_validos = turnos.dropna()
     for turno in turnos_validos.unique():
         indices_turno = turnos.index[turnos.eq(turno).fillna(False)]
-        valores = horas_improdutivas.loc[indices_turno].dropna()
+        valores = minutos_pausas.loc[indices_turno].dropna()
         if valores.empty:
             continue
-        menor, maior = valores.min(), valores.max()
-        if maior == menor:
+        if len(valores) == 1:
             notas.loc[valores.index] = 10.0
         else:
-            notas.loc[valores.index] = (10 * (maior - valores) / (maior - menor)).round(2)
+            posicoes = valores.rank(method="average", ascending=True)
+            notas.loc[valores.index] = (10 * (len(valores) - posicoes) / (len(valores) - 1)).round(2)
     return notas
 
 
@@ -549,9 +558,9 @@ def montar_dataframe_pontuacoes(dados, periodo, plantoes, banco=BANCO_PADRAO):
     pontualidade = jornadas["pontos_pontualidade"].astype("Float64")
     assiduidade = jornadas["pontos_assiduidade"].astype("Float64")
     pausas = calcular_cumprimento_pausas(dados, periodo, plantoes, turnos)
-    disponibilidade = calcular_disponibilidade(resumos, pausas)
+    disponibilidade = calcular_disponibilidade(resumos, pausas, turnos)
     disponibilidade["nota_horas_improdutivas"] = calcular_nota_horas_improdutivas(
-        disponibilidade["horas_improdutivas"], turnos
+        disponibilidade["minutos_pausas_comparacao"], turnos
     )
     pausas = pausas.round(2)
     criterios = pd.DataFrame({"taxa_atendimento": disponibilidade["nota_taxa_atendimento"],
@@ -657,8 +666,8 @@ def criar_metodologia(tolerancia_minutos) -> pd.DataFrame:
             (
                 "Horas improdutivas",
                 "Tempo total de pausas contabilizadas, exceto refeição, menos a franquia acumulada, gera a quantidade de horas improdutivas. "
-                "A nota compara essa quantidade entre pessoas do mesmo turno: menor valor recebe 10, maior recebe 0 e os valores intermediários recebem nota proporcional. "
-                "Se os valores forem iguais, todos recebem 10. Sem plantões avaliáveis, nota pendente.",
+                "A nota compara o total de pausas, em horas, entre pessoas do mesmo turno e distribui notas de 10 a 0 conforme a posição. "
+                "Empates dividem as posições; sem plantões avaliáveis, a nota fica pendente.",
             ),
             (
                 "Franquia e excesso de pausas",

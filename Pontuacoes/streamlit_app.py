@@ -204,8 +204,8 @@ FORMULAS = {
         r"N_a=\max\left(0,\min\left(10,10-0.5\max(0,98-R)\right)\right)",
     ],
     "Horas improdutivas": [
-        r"H_i=\max\left(0,\frac{P_i-F_i}{60}\right)",
-        r"N_{h,i}=10\times\frac{H_{max}-H_i}{H_{max}-H_{min}}",
+        r"P_i=\frac{M_i-O_i}{60}\quad(\text{noturno});\qquad O_i=0\quad(\text{diurno})",
+        r"N_{h,i}=10\times\frac{n-r_i}{n-1}\quad(n>1)",
     ],
     "Cumprimento das pausas": [
         r"D_i=\max\left(0,10-\frac{E_i}{H_i/2}\right)",
@@ -269,8 +269,11 @@ def formulas_pessoais(painel, estado, pessoa):
     taxa = disp["taxa_atendimento_percentual"]
     nota_atendimento = disp["nota_taxa_atendimento"]
     excesso_minutos = disp["minutos_pausas_avaliadas"]
+    pausas_operacionais = disp["minutos_pausas_operacionais"]
+    pausas_comparacao = disp["minutos_pausas_comparacao"]
     franquia = disp["franquia_acumulada_minutos"]
-    horas_improdutivas = disp["horas_improdutivas"]
+    pausas_comparacao_horas = pausas_comparacao / 60 if pausas_comparacao is not None else None
+    excesso_considerado = max(0, (pausas_comparacao or 0) - (franquia or 0))
     if "Taxa de atendimento" not in finais:
         score = pessoa["notas"].get("pontos_taxa_atendimento")
         finais["Taxa de atendimento"] = [r"N_a=\text{pendente}" if score is None else
@@ -278,27 +281,29 @@ def formulas_pessoais(painel, estado, pessoa):
                 rf"N_a=\max\left(0,\min(10,10-0.5\max(0,98-{numero_formula(taxa)}))\right)={numero_formula(score)}"]
     if "Horas improdutivas" not in finais:
         score = pessoa["notas"].get("pontos_horas_improdutivas")
-        horas_turno = [
-            item["disponibilidade"]["horas_improdutivas"]
+        pausas_turno = [
+            item["disponibilidade"]["minutos_pausas_comparacao"] / 60
             for item in estado["colaboradores"]
-            if item["turno"] == turno and item["disponibilidade"]["horas_improdutivas"] is not None
+            if item["turno"] == turno and item["disponibilidade"]["minutos_pausas_comparacao"] is not None
         ]
-        menor_horas = min(horas_turno) if horas_turno else None
-        maior_horas = max(horas_turno) if horas_turno else None
+        rank_pausas = None
+        if pausas_comparacao_horas is not None:
+            menores = sum(valor < pausas_comparacao_horas for valor in pausas_turno)
+            iguais = sum(valor == pausas_comparacao_horas for valor in pausas_turno)
+            rank_pausas = menores + (iguais + 1) / 2
+        total_comparados = len(pausas_turno)
         if score is None:
             finais["Horas improdutivas"] = [r"N_h=\text{pendente}"]
-        elif menor_horas == maior_horas:
+        elif total_comparados == 1:
             finais["Horas improdutivas"] = [
-                rf"E=\max(0,{numero_formula(excesso_minutos)}-{numero_formula(franquia)})={numero_formula(max(0, (excesso_minutos or 0)-(franquia or 0)))}\text{{ min}}",
-                rf"H_i={numero_formula(horas_improdutivas)}\text{{ h}}",
-                rf"H_{{min}}=H_{{max}}={numero_formula(menor_horas)}\text{{ h}}\quad\Longrightarrow\quad N_h=10",
+                rf"E=\max(0,{numero_formula(pausas_comparacao)}-{numero_formula(franquia)})={numero_formula(excesso_considerado)}\text{{ min}}",
+                rf"P_i=\frac{{{numero_formula(excesso_minutos)}-{numero_formula(pausas_operacionais if turno == 'Noturno' else 0)}}}{{60}}={numero_formula(pausas_comparacao_horas)}\text{{ h}},\quad n=1\quad\Longrightarrow\quad N_h=10",
             ]
         else:
             finais["Horas improdutivas"] = [
-                rf"E=\max(0,{numero_formula(excesso_minutos)}-{numero_formula(franquia)})={numero_formula(max(0, (excesso_minutos or 0)-(franquia or 0)))}\text{{ min}}",
-                rf"H_i={numero_formula(horas_improdutivas)}\text{{ h}}",
-                rf"H_{{min}}={numero_formula(menor_horas)}\text{{ h}},\quad H_{{max}}={numero_formula(maior_horas)}\text{{ h}}",
-                rf"N_h=10\times\frac{{{numero_formula(maior_horas)}-{numero_formula(horas_improdutivas)}}}{{{numero_formula(maior_horas)}-{numero_formula(menor_horas)}}}={numero_formula(score)}",
+                rf"E=\max(0,{numero_formula(pausas_comparacao)}-{numero_formula(franquia)})={numero_formula(excesso_considerado)}\text{{ min}}",
+                rf"P_i=\frac{{{numero_formula(excesso_minutos)}-{numero_formula(pausas_operacionais if turno == 'Noturno' else 0)}}}{{60}}={numero_formula(pausas_comparacao_horas)}\text{{ h}},\quad r_i={numero_formula(rank_pausas)}\quad(n={total_comparados})",
+                rf"N_h=10\times\frac{{{total_comparados}-{numero_formula(rank_pausas)}}}{{{total_comparados}-1}}={numero_formula(score)}",
             ]
 
     pont = pessoa["pontualidade"]
@@ -386,9 +391,10 @@ def exibir_criterios(painel, estado, pessoa=None):
         ],
         "Horas improdutivas": [
             "**1. Somamos as pausas que contam como improdutivas.** Entram as pausas registradas nos plantões avaliados; descontamos somente as pausas de refeição.",
-            "**2. Descontamos a franquia de pausas.** No noturno, a franquia é 80 minutos por plantão. Na maioria dos plantões diurnos, são 50 minutos: 20 minutos de base mais 30 minutos de refeição. Em jornadas especiais, a refeição prevista pode ser 0, 30 ou 60 minutos, conforme a escala e a data. Somamos as franquias dos plantões avaliados; o que passar desse total é o excesso.",
-            "**3. Comparamos as horas improdutivas entre as pessoas do mesmo turno.** Menos horas improdutivas significa nota maior. A menor quantidade do turno recebe 10, a maior recebe 0, e as demais notas são distribuídas proporcionalmente entre esses extremos.",
-            "Se todas as pessoas avaliadas do turno tiverem a mesma quantidade de horas improdutivas, todas recebem 10. Pessoas sem plantões avaliáveis ficam pendentes e não entram na comparação.",
+            "**2. No turno noturno, descontamos as pausas operacionais do total usado para o critério.** A coluna de tempo total continua mostrando todas as pausas contabilizadas, mas as pausas operacionais não entram na quantidade de horas improdutivas nem na comparação da nota. No diurno, não fazemos esse desconto.",
+            "**3. Descontamos a franquia de pausas.** No noturno, a franquia é 80 minutos por plantão. Na maioria dos plantões diurnos, são 50 minutos: 20 minutos de base mais 30 minutos de refeição. Em jornadas especiais, a refeição prevista pode ser 0, 30 ou 60 minutos, conforme a escala e a data. Somamos as franquias dos plantões avaliados; o que passar desse total é a quantidade de horas improdutivas.",
+            "**4. Comparamos o tempo considerado para o critério entre as pessoas do mesmo turno.** Menos horas significa nota maior. Ordenamos os operadores pela duração; a nota vai de 10 para o menor tempo até 0 para o maior, distribuída conforme a posição no ranking. Em caso de empate, as pessoas dividem as posições empatadas.",
+            "A comparação usa as pausas contabilizadas, sem refeição, e inclui somente pessoas com plantões avaliáveis. Se houver apenas uma pessoa avaliável no turno, ela recebe 10.",
         ],
         "Cumprimento das pausas": [
             "Primeiro calculamos cada plantão avaliado separadamente. Para cada um, comparamos o tempo excedente das pausas permitidas com a duração prevista do plantão.",

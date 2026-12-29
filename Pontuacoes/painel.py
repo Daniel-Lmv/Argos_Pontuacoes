@@ -82,6 +82,8 @@ CAMPOS_DISPONIBILIDADE = {
     "nota_taxa_atendimento": "Nota de taxa de atendimento",
     "horas_previstas_avaliadas": "Horas previstas avaliadas",
     "minutos_pausas_avaliadas": "Tempo total de pausas, exceto refeição (min)",
+    "minutos_pausas_operacionais": "Pausas operacionais (min)",
+    "minutos_pausas_comparacao": "Pausas consideradas na nota (min)",
     "franquia_acumulada_minutos": "Franquia acumulada (min)",
     "horas_improdutivas": "Quantidade de horas improdutivas",
     "percentual_improdutivo": "Improdutividade (%)",

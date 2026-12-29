@@ -405,7 +405,13 @@ def calcular_cumprimento_pausas(dados, periodo, plantoes, turnos):
             continue
         inicio, fim = inicio.tz_localize(FUSO), fim.tz_localize(FUSO)
         if fim <= periodo[1] + pd.Timedelta(milliseconds=1):
-            avaliados[(agente, inicio)] = dict(excesso=0, curtas=0, segundos=0, pausa_s=0, horas=(fim-inicio).total_seconds()/3600)
+            avaliados[(agente, inicio)] = dict(
+                excesso=0,
+                curtas=0,
+                segundos=0,
+                pausa_s_disponibilidade=0,
+                horas=(fim-inicio).total_seconds()/3600,
+            )
 
     pausas_unicas_usadas = set()
     for agente, inicio, fim, _, tipo in pausas.itertuples(index=False, name=None):
@@ -423,7 +429,6 @@ def calcular_cumprimento_pausas(dados, periodo, plantoes, turnos):
             continue
         registro = avaliados[chave]
         segundos = (min(fim, periodo[1]) - inicio).total_seconds()
-        registro["pausa_s"] += segundos
         refeicao = minutos_refeicao(agente, turno, inicio_plantao.date())
         if tipo == "refeicao" and not refeicao:
             continue
@@ -440,13 +445,44 @@ def calcular_cumprimento_pausas(dados, periodo, plantoes, turnos):
         permitido = (limite + 1) * 60 if limite else 0
         registro["excesso"] += max(0, segundos - permitido) / 60
 
+    pausas_disponibilidade = dados.loc[
+        dados["tipo_registro"].eq("pausa"), colunas
+    ].copy()
+    pausas_disponibilidade["tipo"] = pausas_disponibilidade["motivo_pausa"].map(
+        tipo_pausa_pontuada
+    )
+    pausas_disponibilidade = pausas_disponibilidade.loc[
+        pausas_disponibilidade["tipo"].ne("refeicao").fillna(True)
+    ]
+    for coluna in ("inicio_pausa", "fim_pausa"):
+        pausas_disponibilidade[coluna] = pd.to_datetime(
+            pausas_disponibilidade[coluna], utc=True
+        )
+    pausas_disponibilidade = pausas_disponibilidade.drop_duplicates(
+        ["agente", "inicio_pausa", "fim_pausa"]
+    ).sort_values("inicio_pausa")
+    for agente, inicio, fim, _, _ in pausas_disponibilidade.itertuples(
+        index=False, name=None
+    ):
+        if pd.isna(inicio) or pd.isna(fim) or inicio >= fim:
+            continue
+        login = inicio.tz_convert(FUSO)
+        _, inicio_plantao, fim_plantao = identificar_plantao(
+            agente, login, login + pd.Timedelta(milliseconds=1)
+        )
+        chave = (agente, inicio_plantao)
+        if chave not in avaliados or not inicio_plantao <= login < fim_plantao:
+            continue
+        segundos = (min(fim, periodo[1]) - inicio).total_seconds()
+        avaliados[chave]["pausa_s_disponibilidade"] += segundos
+
     linhas = []
     for (agente, inicio), r in avaliados.items():
         excepcional = r["curtas"] >= 3 and r["segundos"] > 20 * 60
         duracao = max(0, NOTA_MAXIMA - r["excesso"] / (r["horas"] / 2))
         franquia = 80 if turnos.loc[agente] == "Noturno" else 20 + minutos_refeicao(agente, "Diurno", inicio.date())
         linhas.append((agente, r["excesso"], duracao, int(excepcional), r["horas"],
-                       r["pausa_s"] / 60, franquia))
+                       r["pausa_s_disponibilidade"] / 60, franquia))
     base = pd.DataFrame(linhas, columns=["agente", "excesso", "duracao", "excepcional",
                                          "horas", "pausa_min", "franquia"])
     resultado = base.groupby("agente").agg(
@@ -595,14 +631,14 @@ def criar_metodologia(tolerancia_minutos) -> pd.DataFrame:
                 "Pendente de avaliação das chamadas e dos procedimentos.",
             ),
             (
-                "Disponibilidade operacional",
+                "Horas improdutivas",
                 "70% da nota de atendimento e 30% da nota de horas improdutivas. Notas entre zero e 10. "
                 "Taxa estimada = 100 × ligações concluídas / (concluídas + tentativas não atendidas) no período inteiro, incluindo trocas de turno. "
                 "Nota 10 a partir de 98%, menos 0,5 por ponto percentual abaixo. Sem oportunidades ou plantões avaliáveis, nota pendente.",
             ),
             (
-                "Horas improdutivas",
-                "Somam-se Pausa 10, refeição e pausa noturna nos plantões avaliados. Franquia acumulada de 50 min por plantão diurno, "
+                "Franquia e excesso de pausas",
+                "Somam-se todas as pausas registradas nos plantões avaliados, exceto as de refeição. Franquia acumulada de 50 min por plantão diurno, "
                 "nas jornadas especiais 20 min mais a refeição aplicável e 80 min por plantão noturno. "
                 "Excesso sobre as horas previstas avaliadas até 0,5% vale 10. Desconto de 2 pontos por ponto percentual adicional.",
             ),

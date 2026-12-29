@@ -25,10 +25,47 @@ from gerar_pontuacoes import (
 CATEGORIAS = {
     "pontos_qualidade_e_procedimentos": "Qualidade e procedimentos",
     "pontos_agilidade": "Agilidade",
-    "pontos_horas_improdutivas": "Disponibilidade operacional",
+    "pontos_horas_improdutivas": "Horas improdutivas",
     "pontos_cumprimento_pausas": "Cumprimento das pausas",
     "pontos_pontualidade": "Pontualidade",
     "pontos_assiduidade": "Assiduidade",
+}
+PESOS_CRITERIOS_PADRAO = {
+    "pontos_qualidade_e_procedimentos": 1,
+    "pontos_agilidade": 2,
+    "pontos_horas_improdutivas": 1,
+    "pontos_cumprimento_pausas": 3,
+    "pontos_pontualidade": 3,
+    "pontos_assiduidade": 3,
+}
+PESOS_SUBCRITERIOS_PADRAO = {
+    "qualidade_atendimento": 50,
+    "qualidade_resolucao": 50,
+    "horas_atendimento": 70,
+    "horas_improdutivas": 30,
+    "pontualidade_frequencia": 60,
+    "pontualidade_gravidade": 40,
+    "pausas_duracao": 80,
+    "pausas_frequencia": 20,
+}
+PESOS_PADRAO = {**PESOS_CRITERIOS_PADRAO, **PESOS_SUBCRITERIOS_PADRAO}
+NOTAS_QUALIDADE_INICIAIS = {
+    "ABNER FELIPE": (9, 9),
+    "AUGUSTO CESAR": (7, 10),
+    "ADENILSON SILVA": (7, 9),
+    "ALECIA PONTES": (10, 9),
+    "CLOVIS SILVA": (10, 9),
+    "FRANSCISCO LOURENCO": (7, 8),
+    "HENRIQUE ALVES": (7, 8),
+    "JANAINA SILVA": (7, 9),
+    "JANE LILLIAN": (8, 8),
+    "JETRO TEIXEIRA": (5, 8),
+    "MARCELO VICTOR": (10, 8),
+    "MAYNARA SANTOS": (9, 9),
+    "PAULA VARELA": (10, 9),
+    "PRISCYLLA AZEVEDO": (10, 9),
+    "RENAN CAMARA": (9, 9),
+    "SAYONARA PACHECO": (10, 10),
 }
 CAMPOS_PONTUALIDADE = {
     "plantoes_avaliados_pontualidade": "Plantões avaliados para pontualidade",
@@ -44,7 +81,7 @@ CAMPOS_DISPONIBILIDADE = {
     "taxa_atendimento_percentual": "Atendimento (%)",
     "nota_taxa_atendimento": "Nota atendimento (70%)",
     "horas_previstas_avaliadas": "Horas previstas avaliadas",
-    "minutos_pausas_avaliadas": "Pausas consideradas (min)",
+    "minutos_pausas_avaliadas": "Pausas (exceto refeição) (min)",
     "franquia_acumulada_minutos": "Franquia acumulada (min)",
     "horas_improdutivas": "Horas improdutivas",
     "percentual_improdutivo": "Improdutividade (%)",
@@ -67,19 +104,32 @@ def ordenar_ranking(notas):
     return resultado
 
 
-def calcular_rankings(colaboradores):
+def nota_ponderada(componentes, pesos, permitir_ausentes=False):
+    ativos = [(componentes[chave], pesos.get(chave, 0)) for chave in componentes if pesos.get(chave, 0) > 0]
+    if not ativos or (not permitir_ausentes and any(valor is None for valor, _ in ativos)):
+        return None
+    validos = [(Decimal(str(valor)), Decimal(str(peso))) for valor, peso in ativos if valor is not None]
+    if not validos:
+        return None
+    return float(round(sum(valor * peso for valor, peso in validos) / sum(peso for _, peso in validos), 2))
+
+
+def calcular_rankings(colaboradores, pesos=None):
+    pesos = pesos or PESOS_CRITERIOS_PADRAO
     rankings = {}
     for turno in TURNOS:
         grupo = [agente for agente in colaboradores if agente["turno"] == turno]
         completas = [
             chave for chave in CATEGORIAS
-            if grupo and all(agente["notas"][chave] is not None for agente in grupo)
+            if grupo and pesos.get(chave, 0) > 0
+            and all(agente["notas"][chave] is not None for agente in grupo)
         ]
         geral = []
         for agente in grupo:
             if completas:
-                notas = [Decimal(str(agente["notas"][chave])) for chave in completas]
-                geral.append((agente["agente"], float(round(sum(notas) / len(notas), 2))))
+                notas = [(Decimal(str(agente["notas"][chave])), Decimal(str(pesos[chave]))) for chave in completas]
+                total_pesos = sum(peso for _, peso in notas)
+                geral.append((agente["agente"], float(round(sum(nota * peso for nota, peso in notas) / total_pesos, 2))))
         rankings[turno] = {
             "geral": ordenar_ranking(geral),
             "criterios": completas,
@@ -136,6 +186,47 @@ class Painel:
                     PRIMARY KEY (campanha, agente)
                 )
             """)
+            conexao.execute("""
+                CREATE TABLE IF NOT EXISTS subnotas_qualidade (
+                    periodo TEXT NOT NULL, agente TEXT NOT NULL, subcriterio TEXT NOT NULL,
+                    nota REAL NOT NULL CHECK (nota BETWEEN 0 AND 10),
+                    PRIMARY KEY (periodo, agente, subcriterio)
+                )
+            """)
+            conexao.execute("""
+                CREATE TABLE IF NOT EXISTS pesos_painel (
+                    periodo TEXT NOT NULL, chave TEXT NOT NULL, peso REAL NOT NULL CHECK (peso >= 0),
+                    PRIMARY KEY (periodo, chave)
+                )
+            """)
+            conexao.execute("""
+                CREATE TABLE IF NOT EXISTS inicializacao_painel (
+                    periodo TEXT PRIMARY KEY, notas_qualidade_inseridas INTEGER NOT NULL DEFAULT 0
+                )
+            """)
+            for chave, peso in PESOS_PADRAO.items():
+                conexao.execute(
+                    "INSERT OR IGNORE INTO pesos_painel VALUES (?, ?, ?)",
+                    (self.escopo, chave, peso),
+                )
+            inicializadas = conexao.execute(
+                "SELECT notas_qualidade_inseridas FROM inicializacao_painel WHERE periodo=?",
+                (self.escopo,),
+            ).fetchone()
+            if not inicializadas or not inicializadas[0]:
+                for agente, notas in NOTAS_QUALIDADE_INICIAIS.items():
+                    if agente not in self.agentes:
+                        continue
+                    for subcriterio, nota in zip(("qualidade_atendimento", "qualidade_resolucao"), notas):
+                        conexao.execute(
+                            "INSERT OR IGNORE INTO subnotas_qualidade VALUES (?, ?, ?, ?)",
+                            (self.escopo, agente, subcriterio, nota),
+                        )
+                conexao.execute(
+                    "INSERT INTO inicializacao_painel VALUES (?, 1) "
+                    "ON CONFLICT(periodo) DO UPDATE SET notas_qualidade_inseridas=1",
+                    (self.escopo,),
+                )
 
     def conectar(self):
         return sqlite3.connect(self.banco)
@@ -176,6 +267,43 @@ class Painel:
                         ON CONFLICT(periodo, agente, categoria) DO UPDATE SET nota=excluded.nota
                     """, (*chave, nota))
 
+    def salvar_subnotas_qualidade(self, notas):
+        if not isinstance(notas, dict):
+            raise ValueError("Notas de qualidade inválidas.")
+        permitidos = {"qualidade_atendimento", "qualidade_resolucao"}
+        with closing(self.conectar()) as conexao, conexao:
+            for agente, componentes in notas.items():
+                if agente not in self.agentes or not isinstance(componentes, dict):
+                    raise ValueError("Colaborador inválido.")
+                for subcriterio, nota in componentes.items():
+                    if subcriterio not in permitidos:
+                        raise ValueError("Subcritério inválido.")
+                    if nota is None or pd.isna(nota):
+                        conexao.execute(
+                            "DELETE FROM subnotas_qualidade WHERE periodo=? AND agente=? AND subcriterio=?",
+                            (self.escopo, agente, subcriterio),
+                        )
+                    elif type(nota) in (int, float) and 0 <= nota <= 10:
+                        conexao.execute("""
+                            INSERT INTO subnotas_qualidade VALUES (?, ?, ?, ?)
+                            ON CONFLICT(periodo, agente, subcriterio) DO UPDATE SET nota=excluded.nota
+                        """, (self.escopo, agente, subcriterio, nota))
+                    else:
+                        raise ValueError("Informe notas de 0 a 10.")
+
+    def salvar_pesos(self, pesos):
+        if not isinstance(pesos, dict) or set(pesos) != set(PESOS_PADRAO):
+            raise ValueError("Conjunto de pesos inválido.")
+        for chave, peso in pesos.items():
+            limite = 100 if chave in PESOS_SUBCRITERIOS_PADRAO else 10
+            if type(peso) not in (int, float) or not 0 <= peso <= limite:
+                raise ValueError("Peso fora do intervalo permitido.")
+        with closing(self.conectar()) as conexao, conexao:
+            conexao.executemany("""
+                INSERT INTO pesos_painel VALUES (?, ?, ?)
+                ON CONFLICT(periodo, chave) DO UPDATE SET peso=excluded.peso
+            """, [(self.escopo, chave, peso) for chave, peso in pesos.items()])
+
     def estado(self):
         with closing(self.conectar()) as conexao:
             manuais = {
@@ -186,11 +314,44 @@ class Painel:
             motivos = {(a, c): m for a, c, m in conexao.execute(
                 "SELECT agente, categoria, motivo FROM justificativas WHERE periodo=?", (self.escopo,)
             )}
+            subnotas = {(agente, sub): nota for agente, sub, nota in conexao.execute(
+                "SELECT agente, subcriterio, nota FROM subnotas_qualidade WHERE periodo=?", (self.escopo,)
+            )}
+            pesos = dict(PESOS_PADRAO)
+            pesos.update(dict(conexao.execute(
+                "SELECT chave, peso FROM pesos_painel WHERE periodo=?", (self.escopo,)
+            )))
         faltas = ler_faltas(self.banco, self.intervalo)
         colaboradores = []
         for linha in self.automaticas:
             agente = linha["agente"]
             linha = {**linha, "pontos_assiduidade": calcular_assiduidade(faltas.get(agente))}
+            componentes_qualidade = {
+                "qualidade_atendimento": subnotas.get((agente, "qualidade_atendimento")),
+                "qualidade_resolucao": subnotas.get((agente, "qualidade_resolucao")),
+            }
+            nota_qualidade = nota_ponderada(componentes_qualidade, pesos)
+            nota_disponibilidade = nota_ponderada({
+                "horas_atendimento": linha["nota_taxa_atendimento"],
+                "horas_improdutivas": linha["nota_horas_improdutivas"],
+            }, pesos)
+            nota_pontualidade = nota_ponderada({
+                "pontualidade_frequencia": linha["nota_frequencia_pontualidade"],
+                "pontualidade_gravidade": linha["nota_gravidade_atrasos"],
+            }, pesos)
+            componentes_pausas = {"pausas_duracao": linha["nota_duracao_pausas"]}
+            pesos_pausas = {"pausas_duracao": pesos["pausas_duracao"]}
+            if linha["turno_premiacao"] != "Noturno":
+                componentes_pausas["pausas_frequencia"] = linha["nota_frequencia_pausas"]
+                pesos_pausas["pausas_frequencia"] = pesos["pausas_frequencia"]
+            nota_pausas = nota_ponderada(componentes_pausas, pesos_pausas)
+            notas_derivadas = {
+                "pontos_qualidade_e_procedimentos": nota_qualidade,
+                "pontos_horas_improdutivas": nota_disponibilidade,
+                "pontos_pontualidade": nota_pontualidade,
+                "pontos_cumprimento_pausas": nota_pausas,
+            }
+            linha.update(notas_derivadas)
             colaboradores.append({
                 "agente": agente, "turno": linha["turno_premiacao"],
                 "dias_trabalhados": linha["dias_trabalhados_registrados"],
@@ -202,6 +363,7 @@ class Painel:
                 "pontualidade": {k: linha[k] for k in CAMPOS_PONTUALIDADE},
                 "disponibilidade": {k: linha[k] for k in CAMPOS_DISPONIBILIDADE},
                 "pausas": {k: linha[k] for k in ("nota_duracao_pausas", "dias_excepcionais", "margem_pausas", "nota_frequencia_pausas")},
+                "subnotas_qualidade": componentes_qualidade,
                 "automaticas": {chave: linha[chave] for chave in CATEGORIAS},
                 "manuais": {chave: manuais[(agente, chave)] for chave in CATEGORIAS if (agente, chave) in manuais},
                 "notas": {chave: manuais.get((agente, chave), linha[chave]) for chave in CATEGORIAS},
@@ -210,7 +372,11 @@ class Painel:
             "categorias": CATEGORIAS, "colaboradores": colaboradores,
             "campos_pontualidade": CAMPOS_PONTUALIDADE,
             "campos_disponibilidade": CAMPOS_DISPONIBILIDADE,
-            "rankings": calcular_rankings(colaboradores), "periodo": self.periodo,
+            "rankings": calcular_rankings(
+                colaboradores, {chave: pesos[chave] for chave in CATEGORIAS}
+            ), "periodo": self.periodo,
+            "pesos_criterios": {chave: pesos[chave] for chave in CATEGORIAS},
+            "pesos_subcriterios": {chave: pesos[chave] for chave in PESOS_SUBCRITERIOS_PADRAO},
             "metodologia": self.metodologia, "arquivo": self.csv.name,
             "total_csv": len(self.bruto),
             "tipos_csv": sorted(self.bruto["tipo_registro"].unique().tolist()),
@@ -250,7 +416,7 @@ class Painel:
         partes.append('<section id="regras"><h2>Como calculamos as notas</h2><p>Média simples dos critérios com notas para todo o turno. Empates compartilham a posição.</p>')
         for chave in ("Turno de premiação", "Agilidade", "Pontualidade", "Assiduidade",
                       "Cumprimento das pausas", "Duração das pausas", "Frequência das pausas",
-                      "Qualidade e procedimentos", "Disponibilidade operacional", "Horas improdutivas"):
+                      "Qualidade e procedimentos", "Horas improdutivas", "Franquia e excesso de pausas"):
             partes.append(f"<details><summary>{chave}</summary><p>{escape(regras[chave])}</p></details>")
         modelo = (PASTA / "apresentacao.html").read_text("utf8")
         return modelo.replace("{{periodo}}", " a ".join(self.periodo)).replace("{{conteudo}}", "".join(partes) + "</section>").encode()

@@ -100,14 +100,16 @@ class TestPainel(TestCase):
 
         apuracao = g.calcular_cumprimento_pausas(dados, periodo, plantoes, turnos)
         self.assertEqual(apuracao.loc["B", "franquia_acumulada_minutos"], 80)
-        self.assertEqual(apuracao.loc["B", "minutos_pausas_avaliadas"], 67)
-        self.assertEqual(apuracao.loc["A", "minutos_pausas_avaliadas"], 37)
+        self.assertEqual(apuracao.loc["B", "minutos_pausas_avaliadas"], 84)
+        self.assertEqual(apuracao.loc["A", "minutos_pausas_avaliadas"], 50)
+        extras_esperados = 0
         for hora, minutos in [(5, 4), (7, 9)]:
             inicio = noite.tz_localize(g.FUSO) + pd.Timedelta(hours=hora)
             dados.loc[len(dados)] = ["B", inicio, inicio+pd.Timedelta(minutes=minutos), "PAUSA10", "pausa"]
+            extras_esperados += minutos
             apuracao = g.calcular_cumprimento_pausas(dados, periodo, plantoes, turnos)
             self.assertEqual(apuracao.loc["B", "franquia_acumulada_minutos"], 80)
-            self.assertEqual(apuracao.loc["B", "minutos_pausas_avaliadas"], 67)
+            self.assertEqual(apuracao.loc["B", "minutos_pausas_avaliadas"], 84 + extras_esperados)
             self.assertEqual(apuracao.loc["B", "nota_duracao_pausas"], 9)
 
     def test_disponibilidade(self):

@@ -151,8 +151,12 @@ def montar_tabela(estado, ranking, recolhivel=True):
     ]
     for chave, nome in CATEGORIAS.items():
         partes.append(f"<th>{escape(nome)}</th>")
+        if chave == "pontos_qualidade_e_procedimentos":
+            partes.append("<th>Nota de atendimento</th><th>Nota de resolução</th>")
+        if chave == "pontos_taxa_atendimento":
+            partes.append("<th>Total de chamadas atendidas</th><th>Total de chamadas não atendidas</th>")
         if chave == "pontos_horas_improdutivas":
-            partes.append("<th>Tempo total de pausas (h)</th><th>Quantidade de horas improdutivas (h)</th>")
+            partes.append("<th>Tempo total de pausas (h)</th>")
     partes.append("</tr></thead><tbody>")
     for item in ranking:
         pessoa = por_nome[item["agente"]]
@@ -162,11 +166,16 @@ def montar_tabela(estado, ranking, recolhivel=True):
         )
         for chave in CATEGORIAS:
             partes.append(f"<td>{formatar_nota(pessoa['notas'][chave])}</td>")
+            if chave == "pontos_qualidade_e_procedimentos":
+                qualidade = pessoa["subnotas_qualidade"]
+                partes.append(f"<td>{formatar_nota(qualidade['qualidade_atendimento'])}</td><td>{formatar_nota(qualidade['qualidade_resolucao'])}</td>")
+            if chave == "pontos_taxa_atendimento":
+                disp = pessoa["disponibilidade"]
+                partes.append(f"<td>{formatar_nota(disp['ligacoes_concluidas'])}</td><td>{formatar_nota(disp['tentativas_nao_atendidas'])}</td>")
             if chave == "pontos_horas_improdutivas":
                 disp = pessoa["disponibilidade"]
                 total_pausas_horas = disp["minutos_pausas_avaliadas"] / 60 if disp["minutos_pausas_avaliadas"] is not None else None
                 partes.append(f"<td>{formatar_nota(total_pausas_horas)}</td>")
-                partes.append(f"<td>{formatar_nota(disp['horas_improdutivas'])}</td>")
         partes.append("</tr>")
     partes.append("</tbody></table></div>" + fechamento)
     return "".join(partes)
@@ -178,17 +187,27 @@ def montar_tabela_criterio(estado, ranking, chave):
     partes = [
         '<details class="totais"><summary>Ver notas do critério</summary>'
         '<div class="scroll"><table class="criterion-table">'
-        + ("<thead><tr><th>Posição</th><th>Colaborador</th><th>Nota</th><th>Tempo total de pausas (h)</th><th>Quantidade de horas improdutivas (h)</th></tr></thead><tbody>"
+        + ("<thead><tr><th>Posição</th><th>Colaborador</th><th>Nota</th><th>Nota de atendimento</th><th>Nota de resolução</th></tr></thead><tbody>"
+           if chave == "pontos_qualidade_e_procedimentos" else
+           "<thead><tr><th>Posição</th><th>Colaborador</th><th>Nota</th><th>Total de chamadas atendidas</th><th>Total de chamadas não atendidas</th></tr></thead><tbody>"
+           if chave == "pontos_taxa_atendimento" else
+           "<thead><tr><th>Posição</th><th>Colaborador</th><th>Nota</th><th>Tempo total de pausas (h)</th></tr></thead><tbody>"
            if chave == "pontos_horas_improdutivas" else
            "<thead><tr><th>Posição</th><th>Colaborador</th><th>Nota</th></tr></thead><tbody>")
     ]
     por_nome = {pessoa["agente"]: pessoa for pessoa in estado["colaboradores"]}
     for item in ranking:
         detalhe_horas = ""
-        if chave == "pontos_horas_improdutivas":
+        if chave == "pontos_qualidade_e_procedimentos":
+            qualidade = por_nome[item["agente"]]["subnotas_qualidade"]
+            detalhe_horas = f"<td>{formatar_nota(qualidade['qualidade_atendimento'])}</td><td>{formatar_nota(qualidade['qualidade_resolucao'])}</td>"
+        elif chave == "pontos_taxa_atendimento":
+            disp = por_nome[item["agente"]]["disponibilidade"]
+            detalhe_horas = f"<td>{formatar_nota(disp['ligacoes_concluidas'])}</td><td>{formatar_nota(disp['tentativas_nao_atendidas'])}</td>"
+        elif chave == "pontos_horas_improdutivas":
             disp = por_nome[item["agente"]]["disponibilidade"]
             total_pausas_horas = disp["minutos_pausas_avaliadas"] / 60 if disp["minutos_pausas_avaliadas"] is not None else None
-            detalhe_horas = f"<td>{formatar_nota(total_pausas_horas)}</td><td>{formatar_nota(disp['horas_improdutivas'])}</td>"
+            detalhe_horas = f"<td>{formatar_nota(total_pausas_horas)}</td>"
         partes.append(
             f'<tr><td>{item["posicao"]}º</td><td>{escape(item["agente"])}</td>'
             f'<td>{formatar_nota(item["nota"])}</td>{detalhe_horas}</tr>'

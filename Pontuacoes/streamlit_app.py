@@ -158,11 +158,11 @@ def montar_tabela(estado, ranking, recolhivel=True):
         if chave == "pontos_qualidade_e_procedimentos":
             partes.append("<th>Nota de atendimento</th><th>Nota de resolução</th>")
         if chave == "pontos_agilidade":
-            partes.append("<th>Tempo médio de atendimento (s)</th>")
+            partes.append("<th>Tempo médio de espera até atender (s)</th>")
         if chave == "pontos_taxa_atendimento":
-            partes.append("<th>Total de chamadas atendidas</th><th>Total de chamadas perdidas</th><th>Nota de atendidas</th><th>Nota de perdidas</th>")
+            partes.append("<th>Total de chamadas atendidas</th><th>Total de chamadas perdidas</th>")
         if chave == "pontos_horas_improdutivas":
-            partes.append("<th>Tempo total de pausas (h)</th>")
+            partes.append("<th>Total de pausas improdutivas (h)</th>")
     partes.append("</tr></thead><tbody>")
     for item in ranking:
         pessoa = por_nome[item["agente"]]
@@ -176,13 +176,13 @@ def montar_tabela(estado, ranking, recolhivel=True):
                 qualidade = pessoa["subnotas_qualidade"]
                 partes.append(f"<td>{formatar_nota(qualidade['qualidade_atendimento'])}</td><td>{formatar_nota(qualidade['qualidade_resolucao'])}</td>")
             if chave == "pontos_agilidade":
-                partes.append(f"<td>{formatar_nota(pessoa['disponibilidade']['tempo_medio_ligacao'])}</td>")
+                partes.append(f"<td>{formatar_nota(pessoa['disponibilidade']['tempo_medio_espera'])}</td>")
             if chave == "pontos_taxa_atendimento":
                 disp = pessoa["disponibilidade"]
-                partes.append(f"<td>{formatar_quantidade(disp['ligacoes_concluidas'])}</td><td>{formatar_quantidade(disp['tentativas_nao_atendidas'])}</td><td>{formatar_nota(disp['nota_taxa_atendidas'])}</td><td>{formatar_nota(disp['nota_taxa_perdidas'])}</td>")
+                partes.append(f"<td>{formatar_quantidade(disp['ligacoes_concluidas'])}</td><td>{formatar_quantidade(disp['tentativas_nao_atendidas'])}</td>")
             if chave == "pontos_horas_improdutivas":
                 disp = pessoa["disponibilidade"]
-                total_pausas_horas = disp["minutos_pausas_avaliadas"] / 60 if disp["minutos_pausas_avaliadas"] is not None else None
+                total_pausas_horas = disp["minutos_pausas_comparacao"] / 60 if disp["minutos_pausas_comparacao"] is not None else None
                 partes.append(f"<td>{formatar_nota(total_pausas_horas)}</td>")
         partes.append("</tr>")
     partes.append("</tbody></table></div>" + fechamento)
@@ -197,11 +197,11 @@ def montar_tabela_criterio(estado, ranking, chave):
         '<div class="scroll"><table class="criterion-table">'
         + ("<thead><tr><th>Posição</th><th>Colaborador</th><th>Nota</th><th>Nota de atendimento</th><th>Nota de resolução</th></tr></thead><tbody>"
            if chave == "pontos_qualidade_e_procedimentos" else
-           "<thead><tr><th>Posição</th><th>Colaborador</th><th>Nota</th><th>Tempo médio de atendimento (s)</th></tr></thead><tbody>"
+           "<thead><tr><th>Posição</th><th>Colaborador</th><th>Nota</th><th>Tempo médio de espera até atender (s)</th></tr></thead><tbody>"
            if chave == "pontos_agilidade" else
-           "<thead><tr><th>Posição</th><th>Colaborador</th><th>Nota</th><th>Total de chamadas atendidas</th><th>Total de chamadas perdidas</th><th>Nota de atendidas</th><th>Nota de perdidas</th></tr></thead><tbody>"
+           "<thead><tr><th>Posição</th><th>Colaborador</th><th>Nota geral do critério</th><th>Total de chamadas atendidas</th><th>Total de chamadas perdidas</th></tr></thead><tbody>"
            if chave == "pontos_taxa_atendimento" else
-           "<thead><tr><th>Posição</th><th>Colaborador</th><th>Nota</th><th>Tempo total de pausas (h)</th></tr></thead><tbody>"
+           "<thead><tr><th>Posição</th><th>Colaborador</th><th>Nota de horas improdutivas</th><th>Total de pausas improdutivas (h)</th></tr></thead><tbody>"
            if chave == "pontos_horas_improdutivas" else
            "<thead><tr><th>Posição</th><th>Colaborador</th><th>Nota</th></tr></thead><tbody>")
     ]
@@ -213,13 +213,13 @@ def montar_tabela_criterio(estado, ranking, chave):
             detalhe_horas = f"<td>{formatar_nota(qualidade['qualidade_atendimento'])}</td><td>{formatar_nota(qualidade['qualidade_resolucao'])}</td>"
         elif chave == "pontos_agilidade":
             disponibilidade = por_nome[item["agente"]]["disponibilidade"]
-            detalhe_horas = f"<td>{formatar_nota(disponibilidade['tempo_medio_ligacao'])}</td>"
+            detalhe_horas = f"<td>{formatar_nota(disponibilidade['tempo_medio_espera'])}</td>"
         elif chave == "pontos_taxa_atendimento":
             disp = por_nome[item["agente"]]["disponibilidade"]
-            detalhe_horas = f"<td>{formatar_quantidade(disp['ligacoes_concluidas'])}</td><td>{formatar_quantidade(disp['tentativas_nao_atendidas'])}</td><td>{formatar_nota(disp['nota_taxa_atendidas'])}</td><td>{formatar_nota(disp['nota_taxa_perdidas'])}</td>"
+            detalhe_horas = f"<td>{formatar_quantidade(disp['ligacoes_concluidas'])}</td><td>{formatar_quantidade(disp['tentativas_nao_atendidas'])}</td>"
         elif chave == "pontos_horas_improdutivas":
             disp = por_nome[item["agente"]]["disponibilidade"]
-            total_pausas_horas = disp["minutos_pausas_avaliadas"] / 60 if disp["minutos_pausas_avaliadas"] is not None else None
+            total_pausas_horas = disp["minutos_pausas_comparacao"] / 60 if disp["minutos_pausas_comparacao"] is not None else None
             detalhe_horas = f"<td>{formatar_nota(total_pausas_horas)}</td>"
         partes.append(
             f'<tr><td>{item["posicao"]}º</td><td>{escape(item["agente"])}</td>'
@@ -516,7 +516,7 @@ def exibir_cadastro(painel, estado):
         st.rerun()
 
     st.markdown('<h2 class="criterion-heading">Pesos dos critérios</h2>', unsafe_allow_html=True)
-    st.caption("Padrão inicial: prioridade 1 = peso 3, prioridade 2 = peso 2 e prioridade 3 = peso 1. Você pode ajustar os valores aqui.")
+    st.caption("Pesos padrão salvos no código. Você pode ajustar os valores aqui; as alterações passam a valer ao clicar em Atualizar pesos.")
     pesos = {**estado["pesos_criterios"], **estado["pesos_subcriterios"]}
     with st.form("form_pesos"):
         novas = dict(pesos)
@@ -528,7 +528,7 @@ def exibir_cadastro(painel, estado):
                     key=f"peso_{chave}", help="Peso usado no resultado geral; zero remove o critério da média.",
                 )
         st.markdown('<h2 class="criterion-heading">Pesos dos subcritérios</h2>', unsafe_allow_html=True)
-        st.caption("Os subpesos são normalizados pela soma. Os valores padrão são 50 para cada subtópico de qualidade e de taxa de atendimento.")
+        st.caption("Os subpesos são normalizados pela soma. Os valores padrão são 50/50 em qualidade e 80/20 em chamadas atendidas e perdidas.")
         grupos = {
             "Qualidade e procedimentos": (("qualidade_atendimento", "Atendimento"), ("qualidade_resolucao", "Resolução")),
             "Taxa de atendimento": (("taxa_atendidas", "Chamadas atendidas"), ("taxa_perdidas", "Chamadas perdidas")),

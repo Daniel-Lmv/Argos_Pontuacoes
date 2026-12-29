@@ -149,7 +149,10 @@ def montar_tabela(estado, ranking, recolhivel=True):
         abertura + '<div class="scroll"><table>',
         "<thead><tr><th>Posição</th><th>Colaborador</th><th>Nota geral</th>",
     ]
-    partes.extend(f"<th>{escape(nome)}</th>" for nome in CATEGORIAS.values())
+    for chave, nome in CATEGORIAS.items():
+        partes.append(f"<th>{escape(nome)}</th>")
+        if chave == "pontos_horas_improdutivas":
+            partes.append("<th>Tempo total de pausas (h)</th><th>Quantidade de horas improdutivas (h)</th>")
     partes.append("</tr></thead><tbody>")
     for item in ranking:
         pessoa = por_nome[item["agente"]]
@@ -157,27 +160,38 @@ def montar_tabela(estado, ranking, recolhivel=True):
             f'<tr><td>{item["posicao"]}º</td><td>{escape(item["agente"])}</td>'
             f'<td>{formatar_nota(item["nota"])}</td>'
         )
-        partes.extend(
-            f"<td>{formatar_nota(pessoa['notas'][chave])}</td>"
-            for chave in CATEGORIAS
-        )
+        for chave in CATEGORIAS:
+            partes.append(f"<td>{formatar_nota(pessoa['notas'][chave])}</td>")
+            if chave == "pontos_horas_improdutivas":
+                disp = pessoa["disponibilidade"]
+                total_pausas_horas = disp["minutos_pausas_avaliadas"] / 60 if disp["minutos_pausas_avaliadas"] is not None else None
+                partes.append(f"<td>{formatar_nota(total_pausas_horas)}</td>")
+                partes.append(f"<td>{formatar_nota(disp['horas_improdutivas'])}</td>")
         partes.append("</tr>")
     partes.append("</tbody></table></div>" + fechamento)
     return "".join(partes)
 
 
-def montar_tabela_criterio(ranking):
+def montar_tabela_criterio(estado, ranking, chave):
     if not ranking:
         return "<p>As notas deste critério ainda não estão disponíveis.</p>"
     partes = [
         '<details class="totais"><summary>Ver notas do critério</summary>'
         '<div class="scroll"><table class="criterion-table">'
-        "<thead><tr><th>Posição</th><th>Colaborador</th><th>Nota</th></tr></thead><tbody>"
+        + ("<thead><tr><th>Posição</th><th>Colaborador</th><th>Nota</th><th>Tempo total de pausas (h)</th><th>Quantidade de horas improdutivas (h)</th></tr></thead><tbody>"
+           if chave == "pontos_horas_improdutivas" else
+           "<thead><tr><th>Posição</th><th>Colaborador</th><th>Nota</th></tr></thead><tbody>")
     ]
+    por_nome = {pessoa["agente"]: pessoa for pessoa in estado["colaboradores"]}
     for item in ranking:
+        detalhe_horas = ""
+        if chave == "pontos_horas_improdutivas":
+            disp = por_nome[item["agente"]]["disponibilidade"]
+            total_pausas_horas = disp["minutos_pausas_avaliadas"] / 60 if disp["minutos_pausas_avaliadas"] is not None else None
+            detalhe_horas = f"<td>{formatar_nota(total_pausas_horas)}</td><td>{formatar_nota(disp['horas_improdutivas'])}</td>"
         partes.append(
             f'<tr><td>{item["posicao"]}º</td><td>{escape(item["agente"])}</td>'
-            f'<td>{formatar_nota(item["nota"])}</td></tr>'
+            f'<td>{formatar_nota(item["nota"])}</td>{detalhe_horas}</tr>'
         )
     partes.append("</tbody></table></div></details>")
     return "".join(partes)
@@ -569,7 +583,7 @@ def exibir_painel():
         ranking_criterio = grupo["categorias"].get(chave, [])
         partes.append(
             f'<section class="criterio"><h2>{escape(titulo)}</h2>'
-            f'{montar_tabela_criterio(ranking_criterio)}</section>'
+            f'{montar_tabela_criterio(estado, ranking_criterio, chave)}</section>'
         )
     st.markdown("".join(partes), unsafe_allow_html=True)
 
@@ -671,7 +685,7 @@ def exibir_operador():
         visiveis = filtrar_ranking_operador(ranking, agente if pessoa else None)
         partes.append(
             f'<section class="criterio"><h2>{escape(titulo)}</h2>'
-            f'{montar_tabela_criterio(visiveis)}</section>'
+            f'{montar_tabela_criterio(estado, visiveis, chave)}</section>'
         )
     st.markdown("".join(partes), unsafe_allow_html=True)
 

@@ -83,7 +83,7 @@ CAMPOS_DISPONIBILIDADE = {
     "horas_previstas_avaliadas": "Horas previstas avaliadas",
     "minutos_pausas_avaliadas": "Tempo total de pausas, exceto refeição (min)",
     "franquia_acumulada_minutos": "Franquia acumulada (min)",
-    "horas_improdutivas": "Horas improdutivas",
+    "horas_improdutivas": "Quantidade de horas improdutivas",
     "percentual_improdutivo": "Improdutividade (%)",
     "nota_horas_improdutivas": "Nota de hora improdutiva",
 }

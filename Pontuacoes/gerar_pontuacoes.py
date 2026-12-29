@@ -516,14 +516,29 @@ def calcular_disponibilidade(resumos, pausas):
     excesso = (pausas["minutos_pausas_avaliadas"] - pausas["franquia_acumulada_minutos"]).clip(lower=0)
     previstas = pausas["horas_previstas_avaliadas"]
     percentual = 100 * excesso / (60 * previstas.where(previstas > 0))
-    nota_horas = (10 - 2 * (percentual - 0.5)).clip(0, 10)
     return pd.DataFrame({
         "taxa_atendimento_percentual": taxa,
         "nota_taxa_atendimento": nota_atendimento,
         "horas_improdutivas": excesso / 60,
         "percentual_improdutivo": percentual,
-        "nota_horas_improdutivas": nota_horas,
     }).round(2)
+
+
+def calcular_nota_horas_improdutivas(horas_improdutivas, turnos):
+    """Compara as horas improdutivas entre operadores do mesmo turno."""
+    notas = pd.Series(pd.NA, index=horas_improdutivas.index, dtype="Float64")
+    turnos_validos = turnos.dropna()
+    for turno in turnos_validos.unique():
+        indices_turno = turnos.index[turnos.eq(turno).fillna(False)]
+        valores = horas_improdutivas.loc[indices_turno].dropna()
+        if valores.empty:
+            continue
+        menor, maior = valores.min(), valores.max()
+        if maior == menor:
+            notas.loc[valores.index] = 10.0
+        else:
+            notas.loc[valores.index] = (10 * (maior - valores) / (maior - menor)).round(2)
+    return notas
 
 
 def montar_dataframe_pontuacoes(dados, periodo, plantoes, banco=BANCO_PADRAO):
@@ -535,6 +550,9 @@ def montar_dataframe_pontuacoes(dados, periodo, plantoes, banco=BANCO_PADRAO):
     assiduidade = jornadas["pontos_assiduidade"].astype("Float64")
     pausas = calcular_cumprimento_pausas(dados, periodo, plantoes, turnos)
     disponibilidade = calcular_disponibilidade(resumos, pausas)
+    disponibilidade["nota_horas_improdutivas"] = calcular_nota_horas_improdutivas(
+        disponibilidade["horas_improdutivas"], turnos
+    )
     pausas = pausas.round(2)
     criterios = pd.DataFrame({"taxa_atendimento": disponibilidade["nota_taxa_atendimento"],
                               "horas_improdutivas": disponibilidade["nota_horas_improdutivas"],
@@ -638,14 +656,15 @@ def criar_metodologia(tolerancia_minutos) -> pd.DataFrame:
             ),
             (
                 "Horas improdutivas",
-                "Tempo total de pausas contabilizadas, exceto refeição, é comparado com a franquia acumulada e convertido em percentual das horas previstas. "
-                "Até 0,5% de excesso vale 10; descontam-se 2 pontos por ponto percentual adicional. Sem plantões avaliáveis, nota pendente.",
+                "Tempo total de pausas contabilizadas, exceto refeição, menos a franquia acumulada, gera a quantidade de horas improdutivas. "
+                "A nota compara essa quantidade entre pessoas do mesmo turno: menor valor recebe 10, maior recebe 0 e os valores intermediários recebem nota proporcional. "
+                "Se os valores forem iguais, todos recebem 10. Sem plantões avaliáveis, nota pendente.",
             ),
             (
                 "Franquia e excesso de pausas",
                 "Somam-se todas as pausas registradas nos plantões avaliados, exceto as de refeição. Franquia acumulada de 50 min por plantão diurno, "
                 "nas jornadas especiais 20 min mais a refeição aplicável e 80 min por plantão noturno. "
-                "Excesso sobre as horas previstas avaliadas até 0,5% vale 10. Desconto de 2 pontos por ponto percentual adicional.",
+                "O total que exceder a franquia é convertido em quantidade de horas improdutivas; essa quantidade é comparada dentro do turno.",
             ),
             (
                 "Cumprimento das pausas",

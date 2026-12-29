@@ -392,7 +392,7 @@ def calcular_cumprimento_pausas(dados, periodo, plantoes, turnos):
     colunas = ["agente", "inicio_pausa", "fim_pausa", "motivo_pausa"]
     pausas = dados.loc[dados["tipo_registro"].eq("pausa"), colunas].copy()
     pausas["tipo"] = pausas["motivo_pausa"].map(tipo_pausa_pontuada)
-    pausas = pausas.dropna(subset=["tipo"])
+    pausas = pausas.loc[pausas["tipo"].isin(("curta", "refeicao", "noturna"))]
     for coluna in ("inicio_pausa", "fim_pausa"):
         pausas[coluna] = pd.to_datetime(pausas[coluna], utc=True)
     pausas = pausas.drop_duplicates(["agente", "inicio_pausa", "fim_pausa", "tipo"])
@@ -477,7 +477,7 @@ def calcular_cumprimento_pausas(dados, periodo, plantoes, turnos):
             continue
         segundos = (min(fim, periodo[1]) - inicio).total_seconds()
         avaliados[chave]["pausa_s_disponibilidade"] += segundos
-        if tipo == "operacional":
+        if isinstance(tipo, str) and tipo == "operacional":
             avaliados[chave]["pausa_s_operacional"] += segundos
 
     linhas = []

@@ -26,7 +26,7 @@ CATEGORIAS = {
     "pontos_qualidade_e_procedimentos": "Qualidade e procedimentos",
     "pontos_agilidade": "Agilidade",
     "pontos_taxa_atendimento": "Volume de atendimento",
-    "pontos_horas_improdutivas": "Nota de horas improdutivas",
+    "pontos_horas_improdutivas": "Horas improdutivas",
     "pontos_cumprimento_pausas": "Cumprimento das pausas",
     "pontos_pontualidade": "Pontualidade",
     "pontos_assiduidade": "Assiduidade",
@@ -496,7 +496,7 @@ class Painel:
         partes.append('<section id="regras"><h2>Como calculamos as notas</h2><p>Média simples dos critérios com notas para todo o turno. Empates compartilham a posição.</p>')
         for chave in ("Turno de premiação", "Agilidade", "Pontualidade", "Assiduidade",
                       "Cumprimento das pausas", "Duração das pausas", "Frequência das pausas",
-                      "Qualidade e procedimentos", "Nota de horas improdutivas", "Franquia e excesso de pausas"):
+                      "Qualidade e procedimentos", "Horas improdutivas", "Franquia e excesso de pausas"):
             partes.append(f"<details><summary>{chave}</summary><p>{escape(regras[chave])}</p></details>")
         modelo = (PASTA / "apresentacao.html").read_text("utf8")
         return modelo.replace("{{periodo}}", " a ".join(self.periodo)).replace("{{conteudo}}", "".join(partes) + "</section>").encode()

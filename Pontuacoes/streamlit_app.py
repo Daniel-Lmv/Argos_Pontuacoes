@@ -202,7 +202,7 @@ def montar_tabela_criterio(estado, ranking, chave):
            if chave == "pontos_agilidade" else
            "<thead><tr><th>Posição</th><th>Colaborador</th><th>Nota geral do critério</th><th>Total de chamadas atendidas</th><th>Total de chamadas perdidas</th></tr></thead><tbody>"
            if chave == "pontos_taxa_atendimento" else
-           "<thead><tr><th>Posição</th><th>Colaborador</th><th>Nota de horas improdutivas</th><th>Total de pausas improdutivas (h)</th></tr></thead><tbody>"
+           "<thead><tr><th>Posição</th><th>Colaborador</th><th>Horas improdutivas</th><th>Total de pausas improdutivas (h)</th></tr></thead><tbody>"
            if chave == "pontos_horas_improdutivas" else
            "<thead><tr><th>Posição</th><th>Colaborador</th><th>Nota</th></tr></thead><tbody>")
     ]
@@ -238,7 +238,7 @@ FORMULAS = {
         r"N_{pe}=10\times\frac{P_{max}-P_i}{P_{max}-P_{min}}",
         r"N_a=\frac{w_{at}N_{at}+w_{pe}N_{pe}}{w_{at}+w_{pe}}",
     ],
-    "Nota de horas improdutivas": [
+    "Horas improdutivas": [
         r"\overline{P_i}=\frac{M_i-O_i}{60d_i}\quad(\text{noturno});\qquad O_i=0\quad(\text{diurno})",
         r"N_{h,i}=10\times\frac{k-r_i}{k-1}\quad(k>1)",
         r"k=1\Longrightarrow N_{h,i}=10",
@@ -320,7 +320,7 @@ def formulas_pessoais(painel, estado, pessoa):
                 rf"N_{{at}}={numero_formula(disp['nota_taxa_atendidas'])},\quad N_{{pe}}={numero_formula(disp['nota_taxa_perdidas'])}",
                 rf"N_a=\frac{{{pesos['taxa_atendidas']}N_{{at}}+{pesos['taxa_perdidas']}N_{{pe}}}}{{{pesos['taxa_atendidas']}+{pesos['taxa_perdidas']}}}={numero_formula(score)}",
             ]
-    if "Nota de horas improdutivas" not in finais:
+    if "Horas improdutivas" not in finais:
         score = pessoa["notas"].get("pontos_horas_improdutivas")
         pausas_turno = [
             item["disponibilidade"]["minutos_pausas_comparacao"] / 60
@@ -334,11 +334,11 @@ def formulas_pessoais(painel, estado, pessoa):
             rank_pausas = menores + (iguais + 1) / 2
         total_comparados = len(pausas_turno)
         if score is None:
-            finais["Nota de horas improdutivas"] = [r"N_h=\text{pendente}"]
+            finais["Horas improdutivas"] = [r"N_h=\text{pendente}"]
         elif total_comparados == 1:
-            finais["Nota de horas improdutivas"] = [r"N_h=10\quad(k=1)"]
+            finais["Horas improdutivas"] = [r"N_h=10\quad(k=1)"]
         else:
-            finais["Nota de horas improdutivas"] = [r"N_{h,i}=10\times\frac{k-r_i}{k-1}\quad(k>1)"]
+            finais["Horas improdutivas"] = [r"N_{h,i}=10\times\frac{k-r_i}{k-1}\quad(k>1)"]
 
     pont = pessoa["pontualidade"]
     wf, wg = pesos["pontualidade_frequencia"], pesos["pontualidade_gravidade"]
@@ -428,7 +428,7 @@ def exibir_criterios(painel, estado, pessoa=None):
             "A nota do critério é a média ponderada das duas notas. Se todos tiverem a mesma contagem em um subtópico, todos recebem 10 nesse subtópico. Se um subtópico tiver peso zero, ele não participa da nota.",
             "Se faltar uma das contagens com peso maior que zero, a nota do critério fica pendente.",
         ],
-        "Nota de horas improdutivas": [
+        "Horas improdutivas": [
             "**1. Somamos as pausas que contam como improdutivas.** Entram as pausas registradas nos plantões avaliados; descontamos somente as pausas de refeição.",
             "**2. No turno noturno, descontamos as pausas operacionais.** A coluna mostra as pausas improdutivas, sem refeição e sem pausas operacionais no noturno.",
             "**3. Calculamos o excesso sobre a franquia acumulada.** A franquia varia conforme turno e jornada e serve para apurar as horas excedentes. Para comparar as notas, usamos a média das pausas improdutivas por plantão avaliado.",
@@ -463,7 +463,7 @@ def exibir_criterios(painel, estado, pessoa=None):
             f"{indice}. {texto}" for indice, texto in enumerate(explicacoes[criterio], 1)
         ))
         regra = regras.get(criterio)
-        regra_extra = regras.get("Franquia e excesso de pausas") if criterio == "Nota de horas improdutivas" else None
+        regra_extra = regras.get("Franquia e excesso de pausas") if criterio == "Horas improdutivas" else None
         if regra or regra_extra:
             with st.expander("Detalhes técnicos da regra"):
                 if regra:

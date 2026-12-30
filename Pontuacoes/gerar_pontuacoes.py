@@ -669,7 +669,7 @@ def criar_metodologia(tolerancia_minutos) -> pd.DataFrame:
                 "A nota final combina as duas notas pelos pesos configurados; sem contagens válidas, fica pendente.",
             ),
             (
-                "Nota de horas improdutivas",
+                "Horas improdutivas",
                 "Somamos as pausas contabilizadas, exceto refeição e, no noturno, pausas operacionais; dividimos pelos plantões avaliados. "
                 "A nota compara a média por plantão entre pessoas do mesmo turno e distribui notas de 10 a 0 conforme a posição. "
                 "Empates dividem as posições; sem plantões avaliáveis, a nota fica pendente.",

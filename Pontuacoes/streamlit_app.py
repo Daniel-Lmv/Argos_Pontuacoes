@@ -266,44 +266,39 @@ TEXTOS_CRITERIOS = {
     "Qualidade e procedimentos": (
         "A supervisora atribui duas notas de 0 a 10: uma para **Atendimento**, que avalia a forma como a ligação foi conduzida, "
         "e outra para **Resolução**, que avalia se a demanda foi tratada corretamente. A nota do critério é a média ponderada "
-        "dessas duas avaliações: cada nota recebe seu peso, e o resultado é dividido pela soma dos pesos. "
-        "Na fórmula, A é a nota de Atendimento, R é a nota de Resolução e w representa o peso de cada uma."
+        "dessas duas avaliações: cada nota recebe seu peso, e o resultado é dividido pela soma dos pesos."
     ),
     "Agilidade": (
         "Mede o tempo médio, em segundos, entre o momento em que a ligação começa a tocar para o operador e o momento em que ela é atendida. "
         "O tempo que a ligação passou aguardando na fila antes de tocar para o operador não entra neste critério. "
         "A referência é de 6 segundos no diurno e 5 segundos no noturno. Até a referência, a nota é 10. Cada segundo acima da referência reduz 2 pontos, "
-        "sem permitir nota menor que zero. Na fórmula, T é o tempo médio de toque até atender e m é a meta do turno."
+        "sem permitir nota menor que zero."
     ),
     "Volume de atendimento": (
         "Compara pessoas do mesmo turno em duas medidas: quantidade de chamadas concluídas e quantidade de chamadas não atendidas. "
         "Uma chamada só entra como não atendida quando passa para o próximo operador. Mais chamadas concluídas aumentam a nota; menos chamadas não atendidas aumentam a nota. "
-        "Cada medida é convertida para uma escala de 0 a 10 usando os menores e maiores valores do próprio turno. A nota final combina as duas medidas pelos pesos definidos. "
-        "Na fórmula, C é a quantidade de chamadas concluídas, P é a quantidade de chamadas não atendidas e os índices min e max representam os menores e maiores valores do turno."
+        "Cada medida é convertida para uma escala de 0 a 10 usando os menores e maiores valores do próprio turno. A nota final combina as duas medidas pelos pesos definidos."
     ),
     "Horas improdutivas": (
         "Considera o tempo de pausas que poderia ter sido usado para atender, respeitando a franquia prevista para cada jornada. "
         "As pausas de refeição ficam fora desta conta. No noturno, as pausas operacionais também são retiradas da comparação. "
         "O cálculo divide o tempo considerado pela quantidade de plantões avaliados e compara essa média somente com pessoas do mesmo turno. "
-        "Menos tempo improdutivo resulta em nota maior. Na fórmula, P é o total de pausas consideradas, O são as pausas operacionais do noturno, "
-        "F é a franquia, d é a quantidade de plantões avaliados, r é a posição na comparação e k é a quantidade de pessoas comparadas."
+        "Menos tempo improdutivo resulta em nota maior."
     ),
     "Cumprimento das pausas": (
         "Foi contabilizado o tempo que ultrapassou a duração prevista de cada pausa nas jornadas avaliadas. Existe uma tolerância de 1 minuto por pausa, "
         "para evitar que pequenas diferenças de registro prejudiquem a nota. A nota de duração começa em 10 e diminui conforme aumenta o excesso. "
         "No diurno, a nota também considera a frequência de dias excepcionais com uso excessivo de Pausa 10, descontando uma margem de 5% dos plantões avaliados. "
-        "No noturno, a nota usa somente a duração das pausas. Na fórmula, E é o excesso em minutos, H é a duração prevista da jornada, n é o número de plantões "
-        "e x é a quantidade de plantões excepcionais acima da margem."
+        "No noturno, a nota usa somente a duração das pausas."
     ),
     "Pontualidade": (
         "Usa o primeiro login registrado no CallMetrics como referência de início do atendimento. A tolerância é de 5 minutos. "
         "Os atrasos são avaliados apenas em plantões cobertos e compatíveis com o turno predominante da pessoa; trocas eventuais sem horário confirmado não são forçadas para uma avaliação. "
-        "A nota combina a frequência dos atrasos acima de uma margem de 5% e a gravidade de cada atraso. Quanto menos atrasos e menor o tempo excedente, maior a nota. "
-        "Na fórmula, a é o total de atrasos, n é o número de plantões, L é o atraso de um plantão e t é a tolerância."
+        "A nota combina a frequência dos atrasos acima de uma margem de 5% e a gravidade de cada atraso. Quanto menos atrasos e menor o tempo excedente, maior a nota."
     ),
     "Assiduidade": (
         "Considera somente faltas injustificadas confirmadas pela administração durante a campanha. Férias, folgas e ausências justificadas não reduzem a nota. "
-        "A avaliação começa em 10 pontos e desconta 2 pontos por falta injustificada, com nota mínima igual a zero. Na fórmula, f é a quantidade de faltas injustificadas confirmadas."
+        "A avaliação começa em 10 pontos e desconta 2 pontos por falta injustificada, com nota mínima igual a zero."
     ),
 }
 
@@ -426,16 +421,7 @@ def exibir_cadastro(painel, estado):
         st.info("O resultado geral aparecerá quando os critérios ativos tiverem notas completas para o turno.")
 
     st.markdown('<h2 class="criterion-heading">Acesso dos operadores</h2>', unsafe_allow_html=True)
-    if estado["avaliacao_finalizada"]:
-        st.success("A avaliação está finalizada. A página de fórmulas personalizadas está liberada para os operadores.")
-        if st.button("Reabrir avaliação", key="reabrir_avaliacao"):
-            painel.definir_avaliacao_finalizada(False)
-            st.rerun()
-    else:
-        st.info("A página Critérios e fórmulas ficará disponível aos operadores depois de finalizar a avaliação.")
-        if st.button("Finalizar avaliação e liberar fórmulas", type="primary", key="finalizar_avaliacao"):
-            painel.definir_avaliacao_finalizada(True)
-            st.rerun()
+    st.success("A página Critérios e fórmulas está disponível para todos os operadores e mostra somente a metodologia geral, sem dados individuais.")
 
 
 def exibir_painel():
@@ -537,9 +523,7 @@ def exibir_operador():
     agente = st.session_state["agente_argos"]
     pessoa = next((item for item in estado["colaboradores"] if item["agente"] == agente), None)
     st.markdown('<header><strong>ARGOS</strong></header>', unsafe_allow_html=True)
-    paginas = ["Página inicial", "Sobre"]
-    if estado["avaliacao_finalizada"]:
-        paginas.insert(1, "Critérios e fórmulas")
+    paginas = ["Página inicial", "Critérios e fórmulas", "Sobre"]
     col_nav, col_sair = st.columns([5, 1], vertical_alignment="center")
     with col_nav:
         pagina = st.radio("Página", paginas, horizontal=True, label_visibility="collapsed", key="pagina_operador")
@@ -555,11 +539,7 @@ def exibir_operador():
         exibir_sobre()
         return
     if pagina == "Critérios e fórmulas":
-        if pessoa is None:
-            st.markdown("<h1>Critérios e fórmulas</h1>", unsafe_allow_html=True)
-            st.info("Não há uma avaliação individual registrada para este usuário neste período. Fale com a administração para conferir o cadastro.")
-        else:
-            exibir_criterios(painel, estado, pessoa)
+        exibir_criterios(painel, estado, pessoa)
         return
 
     st.markdown(

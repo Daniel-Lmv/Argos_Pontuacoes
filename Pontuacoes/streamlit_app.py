@@ -9,7 +9,7 @@ import pandas as pd
 import streamlit as st
 
 from gerar_pontuacoes import BANCO_PADRAO, CSV_PADRAO, TOLERANCIA_LOGIN_MINUTOS
-from painel import CATEGORIAS, Painel
+from painel import CATEGORIAS, PESOS_CRITERIOS_PADRAO, Painel
 
 
 OPERADORES_LOGIN = {
@@ -31,6 +31,7 @@ OPERADORES_LOGIN = {
     "1037": "CLOVIS SILVA",
     "1038": "ALECIA PONTES",
 }
+LOGIN_DEMONSTRACAO = "1000"
 
 
 st.set_page_config(page_title="Argos · Destaques do atendimento", page_icon="🏆", layout="wide")
@@ -115,6 +116,16 @@ def autenticar():
         if admin is not None and hmac.compare_digest(usuario.encode(), admin[0].encode()) and hmac.compare_digest(senha.encode(), admin[1].encode()):
             st.session_state["perfil_argos"] = "admin"
             st.session_state["admin_autenticado"] = True
+            st.rerun()
+        senha_demonstracao = senhas_operadores.get(LOGIN_DEMONSTRACAO)
+        if (
+            usuario == LOGIN_DEMONSTRACAO
+            and senha_demonstracao is not None
+            and hmac.compare_digest(senha.encode(), str(senha_demonstracao).encode())
+        ):
+            st.session_state["perfil_argos"] = "operador_teste"
+            st.session_state.pop("agente_argos", None)
+            st.session_state.pop("admin_autenticado", None)
             st.rerun()
         operador = OPERADORES_LOGIN.get(usuario)
         senha_esperada = senhas_operadores.get(usuario) if operador else None
@@ -512,6 +523,88 @@ def exibir_sobre():
     """)
 
 
+def ranking_mockup_teste():
+    return [
+        {"posicao": 1, "agente": "TESTE", "nota": 9.80},
+        {"posicao": 2, "agente": "TESTE", "nota": 9.40},
+        {"posicao": 3, "agente": "TESTE", "nota": 9.10},
+        {"posicao": 4, "agente": "TESTE", "nota": 8.70},
+    ]
+
+
+def tabela_mockup_teste(ranking, titulo="Nota geral"):
+    linhas = [
+        '<div class="scroll"><table class="criterion-table">'
+        f"<thead><tr><th>Posição</th><th>Colaborador</th><th>{escape(titulo)}</th></tr></thead><tbody>"
+    ]
+    for item in ranking:
+        linhas.append(
+            f'<tr><td>{item["posicao"]}º</td><td>TESTE</td><td>{formatar_nota(item["nota"])}</td></tr>'
+        )
+    linhas.append("</tbody></table></div>")
+    return "".join(linhas)
+
+
+def exibir_operador_teste():
+    st.markdown('<header><strong>ARGOS</strong></header>', unsafe_allow_html=True)
+    paginas = ["Página inicial", "Critérios e fórmulas", "Sobre"]
+    col_nav, col_sair = st.columns([5, 1], vertical_alignment="center")
+    with col_nav:
+        pagina = st.radio(
+            "Página", paginas, horizontal=True, label_visibility="collapsed", key="pagina_operador_teste"
+        )
+    with col_sair:
+        sair = st.button("Sair", width="stretch", key="sair_operador_teste")
+    if sair:
+        st.session_state.pop("perfil_argos", None)
+        st.session_state.pop("agente_argos", None)
+        st.session_state.pop("admin_autenticado", None)
+        st.rerun()
+
+    if pagina == "Sobre":
+        exibir_sobre()
+        return
+    if pagina == "Critérios e fórmulas":
+        estado_demo = {"pesos_criterios": PESOS_CRITERIOS_PADRAO}
+        exibir_criterios(None, estado_demo, {"agente": "TESTE"})
+        return
+
+    st.markdown(
+        '<h1>Olá, Teste</h1><p>Resultado individual · Modo demonstração</p>',
+        unsafe_allow_html=True,
+    )
+    st.info("Esta é uma demonstração. Todos os nomes, posições e notas mostrados aqui são fictícios.")
+    turno = st.radio(
+        "Turno dos destaques", ("Diurno", "Noturno"), horizontal=True, key="turno_operador_teste"
+    )
+    ranking = ranking_mockup_teste()
+    partes = [f'<section><h2>Ranking geral · {escape(turno)}</h2><div class="podio">']
+    destaques = {1: [], 2: [], 3: []}
+    for item in ranking:
+        if item["posicao"] <= 3:
+            destaques[item["posicao"]].append(item)
+    for posicao, medalha in ((2, "🥈"), (1, "🥇"), (3, "🥉")):
+        if destaques[posicao]:
+            partes.append(cartao_podio(posicao, medalha, destaques[posicao]))
+    partes.append("</div>")
+    partes.append(tabela_mockup_teste(ranking))
+    partes.append("</section>")
+
+    notas_criterios = {
+        titulo: [9.80, 9.40, 9.10, 8.70] for titulo in CATEGORIAS.values()
+    }
+    for titulo, notas in notas_criterios.items():
+        ranking_criterio = [
+            {"posicao": indice, "agente": "TESTE", "nota": nota}
+            for indice, nota in enumerate(notas, 1)
+        ]
+        partes.append(
+            f'<section class="criterio"><h2>{escape(titulo)}</h2>'
+            f'{tabela_mockup_teste(ranking_criterio, "Nota do critério")}</section>'
+        )
+    st.markdown("".join(partes), unsafe_allow_html=True)
+
+
 def exibir_operador():
     try:
         painel = Painel(CSV_PADRAO, BANCO_PADRAO, TOLERANCIA_LOGIN_MINUTOS)
@@ -588,7 +681,9 @@ if not st.session_state.get("perfil_argos") and st.session_state.get("admin_aute
     st.session_state["perfil_argos"] = "admin"
 if not st.session_state.get("perfil_argos"):
     autenticar()
-if st.session_state.get("perfil_argos") == "operador":
+if st.session_state.get("perfil_argos") == "operador_teste":
+    exibir_operador_teste()
+elif st.session_state.get("perfil_argos") == "operador":
     exibir_operador()
 else:
     exibir_painel()

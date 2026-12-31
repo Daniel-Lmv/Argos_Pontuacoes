@@ -25,7 +25,7 @@ Os comandos devem usar o mesmo `--banco` do servidor. O arquivo de acessos fica 
 
 ## Streamlit — administração e área individual
 
-O `streamlit_app.py` oferece acesso administrativo e acesso individual. A administração pode cadastrar as notas de qualidade, ajustar pesos e liberar a avaliação final. Cada operador vê o pódio, os três primeiros e sua própria linha nos resultados; não vê a tabela completa dos colegas. Depois que a administração finaliza a avaliação, também passa a ver a página de fórmulas com os próprios valores. A página Sobre explica a coleta e o uso dos dados.
+O `streamlit_app.py` oferece acesso administrativo e acesso individual. A administração pode cadastrar as notas de qualidade e ajustar pesos. Cada operador vê o pódio, os três primeiros e sua própria linha nos resultados; não vê a tabela completa dos colegas. A página Critérios e fórmulas fica disponível para todos os operadores e mostra somente a metodologia geral, sem valores individuais. A página Sobre explica a coleta e o uso dos dados.
 
 Na pasta `Pontuacoes`, inicie localmente com:
 
@@ -58,6 +58,8 @@ password = "SENHA_ADMIN"
 "1036" = "SENHA_DO_OPERADOR_1036"
 "1037" = "SENHA_DO_OPERADOR_1037"
 "1038" = "SENHA_DO_OPERADOR_1038"
+# Login de demonstração, com dados fictícios e sem acesso ao painel real.
+"1000" = "SENHA_DA_DEMONSTRACAO"
 ~~~
 
 Troque os valores de exemplo pelas senhas fornecidas e não deixe nenhum marcador `SENHA_DO_OPERADOR_...`. As senhas dos operadores não ficam gravadas no código do repositório. Selecione `Pontuacoes/streamlit_app.py` no Streamlit Cloud e mantenha o aplicativo privado, convidando somente as pessoas da empresa autorizadas.

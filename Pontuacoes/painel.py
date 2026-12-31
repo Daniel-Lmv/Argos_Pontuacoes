@@ -51,7 +51,9 @@ PESOS_SUBCRITERIOS_PADRAO = {
     "pausas_frequencia": 20,
 }
 PESOS_PADRAO = {**PESOS_CRITERIOS_PADRAO, **PESOS_SUBCRITERIOS_PADRAO}
-VERSAO_PESOS_PADRAO = 2
+# Aumente esta versão sempre que os pesos padrão forem alterados. Assim,
+# instalações que já possuem pesos salvos recebem a configuração correta.
+VERSAO_PESOS_PADRAO = 3
 NOTAS_QUALIDADE_INICIAIS = {
     "ABNER FELIPE": (9, 9),
     "AUGUSTO CESAR": (7, 10),

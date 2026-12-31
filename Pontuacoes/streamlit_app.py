@@ -230,238 +230,111 @@ def montar_tabela_criterio(estado, ranking, chave):
     return "".join(partes)
 
 
+# Fórmulas e textos exibidos na página pública "Critérios e fórmulas".
+# Edite este bloco para ajustar a explicação que será vista pelos operadores.
+FORMULA_GERAL = r"N_{\mathrm{geral}}=\frac{\sum_j w_jN_j}{\sum_j w_j}"
 FORMULAS = {
-    "Agilidade": [r"A_g=\max\left(0,\;10-2\max(0,T-m)\right)"],
     "Qualidade e procedimentos": [r"Q=\frac{w_aA+w_rR}{w_a+w_r}"],
+    "Agilidade": [
+        r"A_g=\max\left(0,10-2\max(0,T-m)\right)",
+        r"m=6\,s\;(\text{diurno})\qquad m=5\,s\;(\text{noturno})",
+    ],
     "Volume de atendimento": [
         r"N_{at}=10\times\frac{C_i-C_{min}}{C_{max}-C_{min}}",
-        r"N_{pe}=10\times\frac{P_{max}-P_i}{P_{max}-P_{min}}",
-        r"N_a=\frac{w_{at}N_{at}+w_{pe}N_{pe}}{w_{at}+w_{pe}}",
+        r"N_{na}=10\times\frac{P_{max}-P_i}{P_{max}-P_{min}}",
+        r"V=\frac{w_{at}N_{at}+w_{na}N_{na}}{w_{at}+w_{na}}",
     ],
     "Horas improdutivas": [
-        r"\overline{P_i}=\frac{M_i-O_i}{60d_i}\quad(\text{noturno});\qquad O_i=0\quad(\text{diurno})",
-        r"N_{h,i}=10\times\frac{k-r_i}{k-1}\quad(k>1)",
-        r"k=1\Longrightarrow N_{h,i}=10",
+        r"M_i=\begin{cases}P_i,&\text{diurno}\\ \max(0,P_i-O_i),&\text{noturno}\end{cases}",
+        r"\overline{M_i}=\frac{M_i}{d_i}\qquad I_i=\frac{\max(0,M_i-F_i)}{60}",
+        r"N_{h,i}=10\times\frac{k-r_i}{k-1}\;(k>1)\qquad k=1\Longrightarrow N_{h,i}=10",
     ],
     "Cumprimento das pausas": [
         r"D_i=\max\left(0,10-\frac{E_i}{H_i/2}\right)",
-        r"M=\left\lceil0.05n\right\rceil,\qquad F_p=\max\left(0,10-50\frac{x}{n}\right)",
-        r"P_{diurno}=\frac{w_d\overline{D}+w_fF_p}{w_d+w_f}",
-        r"P_{noturno}=\overline{D}",
+        r"M=\left\lceil0.05n\right\rceil\qquad F_p=\max\left(0,10-50\frac{x}{n}\right)",
+        r"P_{diurno}=\frac{w_d\overline{D}+w_fF_p}{w_d+w_f}\qquad P_{noturno}=\overline{D}",
     ],
     "Pontualidade": [
-        r"M=\left\lceil0.05n\right\rceil,\qquad a_e=\max(0,a-M)",
-        r"F=10\left(1-\frac{a_e}{n}\right)",
+        r"M=\left\lceil0.05n\right\rceil\qquad a_e=\max(0,a-M)",
+        r"F=10\left(1-\frac{a_e}{n}\right)\qquad G_j=\max\left(0,10-\frac{10(L_j-t)}{60}\right)",
         r"P=\frac{w_fF+w_g\overline{G}}{w_f+w_g}",
     ],
     "Assiduidade": [r"A=\max(0,10-2f)"],
 }
 
-
-def numero_formula(valor):
-    if valor is None or pd.isna(valor):
-        return r"\text{pendente}"
-    return f"{float(valor):.2f}"
-
-
-def formulas_pessoais(painel, estado, pessoa):
-    agente = pessoa["agente"]
-    turno = pessoa["turno"]
-    linha = next((item for item in painel.automaticas if item["agente"] == agente), {})
-    pesos = {**estado["pesos_criterios"], **estado["pesos_subcriterios"]}
-    finais = {}
-    for chave, titulo in CATEGORIAS.items():
-        nota = pessoa["notas"].get(chave)
-        if chave in pessoa["manuais"]:
-            finais[titulo] = [rf"\text{{Nota manual}}={numero_formula(nota)}"]
-        elif nota is None:
-            finais[titulo] = [r"\text{Nota pendente}"]
-
-    qualidade = pessoa["subnotas_qualidade"]
-    wa, wr = pesos["qualidade_atendimento"], pesos["qualidade_resolucao"]
-    a, r = qualidade["qualidade_atendimento"], qualidade["qualidade_resolucao"]
-    if "Qualidade e procedimentos" not in finais:
-        if (wa > 0 and a is None) or (wr > 0 and r is None) or wa + wr == 0:
-            finais["Qualidade e procedimentos"] = [r"Q=\text{pendente}"]
-        else:
-            termos = []
-            if wa > 0:
-                termos.append(f"{wa:g}\\times{numero_formula(a)}")
-            if wr > 0:
-                termos.append(f"{wr:g}\\times{numero_formula(r)}")
-            finais["Qualidade e procedimentos"] = [
-                rf"Q=\frac{{{' + '.join(termos)}}}{{{wa + wr:g}}}={numero_formula(pessoa['notas']['pontos_qualidade_e_procedimentos'])}"
-            ]
-
-    espera = linha.get("tempo_medio_espera")
-    meta = 6 if turno == "Diurno" else 5
-    if "Agilidade" not in finais:
-        score = pessoa["notas"].get("pontos_agilidade")
-        finais["Agilidade"] = [r"A_g=\text{pendente}" if espera is None or score is None else
-                               rf"A_g=\max(0,10-2\max(0,{numero_formula(espera)}-{meta}))={numero_formula(score)}"]
-
-    disp = pessoa["disponibilidade"]
-    c, n = linha.get("ligacoes_concluidas"), linha.get("tentativas_nao_atendidas")
-    taxa = disp["taxa_atendimento_percentual"]
-    nota_atendimento = disp["nota_taxa_atendimento"]
-    excesso_minutos = disp["minutos_pausas_avaliadas"]
-    pausas_operacionais = disp["minutos_pausas_operacionais"]
-    pausas_comparacao = disp["minutos_pausas_comparacao"]
-    franquia = disp["franquia_acumulada_minutos"]
-    pausas_comparacao_horas = pausas_comparacao / 60 if pausas_comparacao is not None else None
-    excesso_considerado = max(0, (pausas_comparacao or 0) - (franquia or 0))
-    if "Volume de atendimento" not in finais:
-        score = pessoa["notas"].get("pontos_taxa_atendimento")
-        if score is None:
-            finais["Volume de atendimento"] = [r"N_a=\text{pendente}"]
-        else:
-            finais["Volume de atendimento"] = [
-                rf"R=100\times\frac{{{numero_formula(c)}}}{{{numero_formula(c)}+{numero_formula(n)}}}={numero_formula(taxa)}\%",
-                rf"N_{{at}}={numero_formula(disp['nota_taxa_atendidas'])},\quad N_{{pe}}={numero_formula(disp['nota_taxa_perdidas'])}",
-                rf"N_a=\frac{{{pesos['taxa_atendidas']}N_{{at}}+{pesos['taxa_perdidas']}N_{{pe}}}}{{{pesos['taxa_atendidas']}+{pesos['taxa_perdidas']}}}={numero_formula(score)}",
-            ]
-    if "Horas improdutivas" not in finais:
-        score = pessoa["notas"].get("pontos_horas_improdutivas")
-        pausas_turno = [
-            item["disponibilidade"]["minutos_pausas_comparacao"] / 60
-            for item in estado["colaboradores"]
-            if item["turno"] == turno and item["disponibilidade"]["minutos_pausas_comparacao"] is not None
-        ]
-        rank_pausas = None
-        if pausas_comparacao_horas is not None:
-            menores = sum(valor < pausas_comparacao_horas for valor in pausas_turno)
-            iguais = sum(valor == pausas_comparacao_horas for valor in pausas_turno)
-            rank_pausas = menores + (iguais + 1) / 2
-        total_comparados = len(pausas_turno)
-        if score is None:
-            finais["Horas improdutivas"] = [r"N_h=\text{pendente}"]
-        elif total_comparados == 1:
-            finais["Horas improdutivas"] = [r"N_h=10\quad(k=1)"]
-        else:
-            finais["Horas improdutivas"] = [r"N_{h,i}=10\times\frac{k-r_i}{k-1}\quad(k>1)"]
-
-    pont = pessoa["pontualidade"]
-    wf, wg = pesos["pontualidade_frequencia"], pesos["pontualidade_gravidade"]
-    if "Pontualidade" not in finais:
-        score = pessoa["notas"].get("pontos_pontualidade")
-        n_plant = pont["plantoes_avaliados_pontualidade"]
-        if score is None or not n_plant:
-            finais["Pontualidade"] = [r"P=\text{pendente}"]
-        else:
-            finais["Pontualidade"] = [
-                rf"a_e=\max(0,{numero_formula(pont['atrasos_registrados'])}-{numero_formula(pont['margem_atrasos'])})={numero_formula(pont['atrasos_excedentes'])}",
-                rf"F=10\left(1-\frac{{{numero_formula(pont['atrasos_excedentes'])}}}{{{numero_formula(n_plant)}}}\right)={numero_formula(pont['nota_frequencia_pontualidade'])}",
-                rf"P=\frac{{{wf:g}\times{numero_formula(pont['nota_frequencia_pontualidade'])}+{wg:g}\times{numero_formula(pont['nota_gravidade_atrasos'])}}}{{{wf + wg:g}}}={numero_formula(score)}",
-            ]
-
-    pausas = pessoa["pausas"]
-    wd, wf = pesos["pausas_duracao"], pesos["pausas_frequencia"]
-    if "Cumprimento das pausas" not in finais:
-        score = pessoa["notas"].get("pontos_cumprimento_pausas")
-        if score is None:
-            finais["Cumprimento das pausas"] = [r"P=\text{pendente}"]
-        elif turno == "Noturno":
-            finais["Cumprimento das pausas"] = [
-                rf"P_{{noturno}}=\overline{{D}}={numero_formula(pausas['nota_duracao_pausas'])}"
-            ]
-        else:
-            n_plant = pessoa["plantoes_pausas"] or 0
-            extras = max(0, (pausas["dias_excepcionais"] or 0) - (pausas["margem_pausas"] or 0))
-            finais["Cumprimento das pausas"] = [
-                rf"F_p=\max\left(0,10-50\times\frac{{{numero_formula(extras)}}}{{{numero_formula(n_plant)}}}\right)={numero_formula(pausas['nota_frequencia_pausas'])}",
-                rf"P_{{diurno}}=\frac{{{wd:g}\times{numero_formula(pausas['nota_duracao_pausas'])}+{wf:g}\times{numero_formula(pausas['nota_frequencia_pausas'])}}}{{{wd + wf:g}}}={numero_formula(score)}",
-            ]
-
-    faltas = pessoa["faltas_injustificadas"]
-    if "Assiduidade" not in finais:
-        score = pessoa["notas"].get("pontos_assiduidade")
-        finais["Assiduidade"] = [r"A=\text{pendente}" if faltas is None or score is None else
-                                 rf"A=\max(0,10-2\times{numero_formula(faltas)})={numero_formula(score)}"]
-
-    usados = estado["rankings"].get(turno, {}).get("criterios", []) if turno else []
-    geral = next((item["nota"] for item in estado["rankings"].get(turno, {}).get("geral", []) if item["agente"] == agente), None) if turno else None
-    if usados and geral is not None:
-        termos = [f"{pesos[chave]:g}\\times{numero_formula(pessoa['notas'][chave])}" for chave in usados]
-        total_pesos = sum(pesos[chave] for chave in usados)
-        finais["geral"] = [rf"N_{{geral}}=\frac{{{' + '.join(termos)}}}{{{total_pesos:g}}}={numero_formula(geral)}"]
-    else:
-        finais["geral"] = [r"N_{geral}=\text{pendente}"]
-    return finais
-
+TEXTOS_CRITERIOS = {
+    "Qualidade e procedimentos": (
+        "A supervisora atribui duas notas de 0 a 10: uma para **Atendimento**, que avalia a forma como a ligação foi conduzida, "
+        "e outra para **Resolução**, que avalia se a demanda foi tratada corretamente. A nota do critério é a média ponderada "
+        "dessas duas avaliações: cada nota recebe seu peso, e o resultado é dividido pela soma dos pesos. "
+        "Na fórmula, A é a nota de Atendimento, R é a nota de Resolução e w representa o peso de cada uma."
+    ),
+    "Agilidade": (
+        "Mede o tempo médio, em segundos, entre o momento em que a ligação começa a tocar para o operador e o momento em que ela é atendida. "
+        "O tempo que a ligação passou aguardando na fila antes de tocar para o operador não entra neste critério. "
+        "A referência é de 6 segundos no diurno e 5 segundos no noturno. Até a referência, a nota é 10. Cada segundo acima da referência reduz 2 pontos, "
+        "sem permitir nota menor que zero. Na fórmula, T é o tempo médio de toque até atender e m é a meta do turno."
+    ),
+    "Volume de atendimento": (
+        "Compara pessoas do mesmo turno em duas medidas: quantidade de chamadas concluídas e quantidade de chamadas não atendidas. "
+        "Uma chamada só entra como não atendida quando passa para o próximo operador. Mais chamadas concluídas aumentam a nota; menos chamadas não atendidas aumentam a nota. "
+        "Cada medida é convertida para uma escala de 0 a 10 usando os menores e maiores valores do próprio turno. A nota final combina as duas medidas pelos pesos definidos. "
+        "Na fórmula, C é a quantidade de chamadas concluídas, P é a quantidade de chamadas não atendidas e os índices min e max representam os menores e maiores valores do turno."
+    ),
+    "Horas improdutivas": (
+        "Considera o tempo de pausas que poderia ter sido usado para atender, respeitando a franquia prevista para cada jornada. "
+        "As pausas de refeição ficam fora desta conta. No noturno, as pausas operacionais também são retiradas da comparação. "
+        "O cálculo divide o tempo considerado pela quantidade de plantões avaliados e compara essa média somente com pessoas do mesmo turno. "
+        "Menos tempo improdutivo resulta em nota maior. Na fórmula, P é o total de pausas consideradas, O são as pausas operacionais do noturno, "
+        "F é a franquia, d é a quantidade de plantões avaliados, r é a posição na comparação e k é a quantidade de pessoas comparadas."
+    ),
+    "Cumprimento das pausas": (
+        "Foi contabilizado o tempo que ultrapassou a duração prevista de cada pausa nas jornadas avaliadas. Existe uma tolerância de 1 minuto por pausa, "
+        "para evitar que pequenas diferenças de registro prejudiquem a nota. A nota de duração começa em 10 e diminui conforme aumenta o excesso. "
+        "No diurno, a nota também considera a frequência de dias excepcionais com uso excessivo de Pausa 10, descontando uma margem de 5% dos plantões avaliados. "
+        "No noturno, a nota usa somente a duração das pausas. Na fórmula, E é o excesso em minutos, H é a duração prevista da jornada, n é o número de plantões "
+        "e x é a quantidade de plantões excepcionais acima da margem."
+    ),
+    "Pontualidade": (
+        "Usa o primeiro login registrado no CallMetrics como referência de início do atendimento. A tolerância é de 5 minutos. "
+        "Os atrasos são avaliados apenas em plantões cobertos e compatíveis com o turno predominante da pessoa; trocas eventuais sem horário confirmado não são forçadas para uma avaliação. "
+        "A nota combina a frequência dos atrasos acima de uma margem de 5% e a gravidade de cada atraso. Quanto menos atrasos e menor o tempo excedente, maior a nota. "
+        "Na fórmula, a é o total de atrasos, n é o número de plantões, L é o atraso de um plantão e t é a tolerância."
+    ),
+    "Assiduidade": (
+        "Considera somente faltas injustificadas confirmadas pela administração durante a campanha. Férias, folgas e ausências justificadas não reduzem a nota. "
+        "A avaliação começa em 10 pontos e desconta 2 pontos por falta injustificada, com nota mínima igual a zero. Na fórmula, f é a quantidade de faltas injustificadas confirmadas."
+    ),
+}
 
 def exibir_criterios(painel, estado, pessoa=None):
     st.markdown("<h1>Critérios e fórmulas</h1>", unsafe_allow_html=True)
-    if pessoa:
-        st.latex(r"N_{geral}=\frac{\sum_j w_jN_j}{\sum_j w_j}")
-        for criterio in CATEGORIAS.values():
-            st.markdown(f'<h2 class="criterion-heading">{escape(criterio)}</h2>', unsafe_allow_html=True)
-            for formula in FORMULAS[criterio]:
-                st.latex(formula)
-        return
-
-    regras = dict(painel.metodologia)
     st.markdown(
-        "<p>As fórmulas abaixo são exemplos da conta. A ideia é mostrar, em etapas, de onde vem cada nota.</p>",
+        "<p>Esta página explica como as notas são formadas. As fórmulas são apresentadas de forma geral, "
+        "sem mostrar os números ou os registros individuais de qualquer operador.</p>",
         unsafe_allow_html=True,
     )
-    st.latex(r"N_{geral}=\frac{\sum_j w_jN_j}{\sum_j w_j}")
-    st.markdown("**Como chega à nota geral**\n\n1. Multiplicamos a nota de cada critério pelo peso dele.\n2. Somamos esses resultados.\n3. Dividimos pela soma dos pesos.\n\nSó entram critérios com nota completa para todos os operadores daquele turno.")
+    st.latex(FORMULA_GERAL)
+    st.markdown(
+        "**Nota geral:** cada nota de critério é multiplicada pelo seu peso, os resultados são somados "
+        "e a soma é dividida pelo total dos pesos. A classificação é feita separadamente por turno. "
+        "Só entram na média os critérios que estiverem disponíveis para todas as pessoas daquele turno."
+    )
     st.caption("Pesos atuais dos critérios: " + " · ".join(
         f"{CATEGORIAS[chave]} {peso:g}" for chave, peso in estado["pesos_criterios"].items()
     ))
-    explicacoes = {
-        "Qualidade e procedimentos": [
-            "A avaliação tem dois campos, cada um de 0 a 10: **Atendimento** e **Resolução**.",
-            f"Multiplicamos cada nota pelo peso configurado. Agora os pesos são Atendimento {estado['pesos_subcriterios']['qualidade_atendimento']:g} e Resolução {estado['pesos_subcriterios']['qualidade_resolucao']:g}.",
-            "Somamos os dois resultados e dividimos pela soma dos pesos. Se os pesos forem iguais, a conta vira a média simples das duas notas.",
-            "Se faltar um campo que tenha peso maior que zero, a nota de qualidade fica pendente para aquela pessoa.",
-        ],
-        "Agilidade": [
-            "Pegamos o tempo médio, em segundos, entre o início do toque e o atendimento.",
-            "A meta é 6 segundos no diurno e 5 segundos no noturno. Até a meta, a nota é 10.",
-            "A cada segundo acima da meta, descontamos 2 pontos, proporcionalmente. A nota não fica abaixo de zero.",
-            "Exemplo: no diurno, média de 7,5 segundos fica 1,5 segundo acima da meta; a nota é 7.",
-        ],
-        "Volume de atendimento": [
-            "Calculamos duas notas separadas, comparando operadores do mesmo turno: chamadas atendidas (mais é melhor) e chamadas perdidas (menos é melhor). Cada contagem é convertida para uma escala de 0 a 10 entre o menor e o maior valor do turno.",
-            f"Com os pesos atuais, chamadas atendidas têm peso {estado['pesos_subcriterios']['taxa_atendidas']:g} e chamadas perdidas têm peso {estado['pesos_subcriterios']['taxa_perdidas']:g}.",
-            "A nota do critério é a média ponderada das duas notas. Se todos tiverem a mesma contagem em um subtópico, todos recebem 10 nesse subtópico. Se um subtópico tiver peso zero, ele não participa da nota.",
-            "Se faltar uma das contagens com peso maior que zero, a nota do critério fica pendente.",
-        ],
-        "Horas improdutivas": [
-            "**1. Somamos as pausas que contam como improdutivas.** Entram as pausas registradas nos plantões avaliados; descontamos somente as pausas de refeição.",
-            "**2. No turno noturno, descontamos as pausas operacionais.** A coluna mostra as pausas improdutivas, sem refeição e sem pausas operacionais no noturno.",
-            "**3. Calculamos o excesso sobre a franquia acumulada.** A franquia varia conforme turno e jornada e serve para apurar as horas excedentes. Para comparar as notas, usamos a média das pausas improdutivas por plantão avaliado.",
-            "**4. Ajustamos pela quantidade de plantões avaliados.** Dividimos o total de pausas improdutivas pelos plantões avaliados para comparar a média por plantão, mesmo quando as pessoas trabalharam quantidades diferentes de dias.",
-            "**5. Comparamos as médias entre pessoas do mesmo turno.** Menos pausas improdutivas por plantão significa nota maior. Em caso de empate, as pessoas dividem as posições. Se houver apenas uma pessoa avaliável no turno, ela recebe 10.",
-        ],
-        "Cumprimento das pausas": [
-            "Primeiro calculamos cada plantão avaliado separadamente. Para cada um, comparamos o tempo excedente das pausas permitidas com a duração prevista do plantão.",
-            "A nota de duração começa em 10. O desconto é maior em plantões menores: por exemplo, a cada 6 minutos excedentes em um plantão de 12 horas, perde-se 1 ponto. A nota mínima é zero.",
-            "No diurno, também verificamos a frequência de dias excepcionais: 3 ou mais Pausas 10 somando mais de 20 minutos no mesmo plantão.",
-            "Desconsideramos uma margem de 5% dos plantões avaliados, arredondada para cima. Só os dias excepcionais acima dessa margem reduzem a nota de frequência.",
-            f"No diurno, combinamos duração ({estado['pesos_subcriterios']['pausas_duracao']:g}) e frequência ({estado['pesos_subcriterios']['pausas_frequencia']:g}) pelos pesos configurados. No noturno, a nota usa somente duração.",
-        ],
-        "Pontualidade": [
-            "Para cada plantão, usamos o primeiro login e aplicamos a tolerância de 5 minutos.",
-            "Contamos os atrasos e deixamos uma margem de 5% dos plantões avaliados, arredondada para cima. A nota de frequência considera apenas os atrasos além dessa margem.",
-            "Também calculamos a gravidade: cada plantão começa com 10 pontos e perde 1 ponto por cada 6 minutos de atraso além da tolerância, proporcionalmente.",
-            f"Por fim, combinamos frequência ({estado['pesos_subcriterios']['pontualidade_frequencia']:g}) e gravidade ({estado['pesos_subcriterios']['pontualidade_gravidade']:g}) usando os pesos configurados.",
-        ],
-        "Assiduidade": [
-            "A administração registra o número de faltas injustificadas confirmadas na campanha.",
-            "Começamos com 10 pontos e descontamos 2 pontos por falta. A nota mínima é zero.",
-            "Férias, folgas e ausências justificadas não entram. Se as faltas ainda não foram confirmadas, a nota fica pendente.",
-        ],
-    }
+    st.caption(
+        "Os registros de ADNA, contas de treinamento e pessoas excluídas são retirados antes dos cálculos."
+    )
+
+    # A área técnica é útil para a administração, mas não é exibida no acesso do operador.
+    regras = dict(painel.metodologia) if pessoa is None else {}
     for criterio in CATEGORIAS.values():
         st.markdown(f'<h2 class="criterion-heading">{escape(criterio)}</h2>', unsafe_allow_html=True)
-        st.caption("Exemplo da fórmula")
+        st.caption("Fórmula geral")
         for formula in FORMULAS[criterio]:
             st.latex(formula)
-        st.markdown("**Como calcular, passo a passo**\n\n" + "\n".join(
-            f"{indice}. {texto}" for indice, texto in enumerate(explicacoes[criterio], 1)
-        ))
+        st.markdown(TEXTOS_CRITERIOS[criterio])
         regra = regras.get(criterio)
         regra_extra = regras.get("Franquia e excesso de pausas") if criterio == "Horas improdutivas" else None
         if regra or regra_extra:

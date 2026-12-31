@@ -708,7 +708,7 @@ def criar_metodologia(tolerancia_minutos) -> pd.DataFrame:
             ),
             (
                 "Exclusões",
-                "Nomes iniciados por Vânia e os registros Treinamento, Treinamento 1 "
+                "Registros de ADNA, nomes iniciados por Vânia e os registros Treinamento, Treinamento 1 "
                 "e Treinamento 2 foram excluídos antes dos cálculos. Colaboradores desligados são omitidos do painel e das pontuações.",
             ),
         ],
